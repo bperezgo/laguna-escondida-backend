@@ -54,7 +54,7 @@ Messages, written with the `…` character (U+2026):
 These go right after `RunPS` (`:246-267`) and before `DoPreflight` (`:313`):
 
 ```
-function SetTimer(hWnd, nIDEvent, uElapse: LongWord; lpTimerFunc: NativeInt): LongWord;
+function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: LongWord): LongWord;
   external 'SetTimer@user32.dll stdcall';
 function KillTimer(hWnd, uIDEvent: LongWord): Boolean;
   external 'KillTimer@user32.dll stdcall';
@@ -99,7 +99,7 @@ end;
 - The buttons are disabled after `Show` and restored after `Hide`, in case either call changes them.
 - `BeginBusy` while already busy only changes the text, so one span can cover several waits (D4).
 - `RunLog` also calls `if Busy and not WizardSilent then BusyPage.Animate;` for each stdout line. That's a second source of movement if the timer never fires.
-- The callback is passed as `NativeInt`, the type `CreateCallback` returns. Setup is 32-bit, so `LongWord` handles are pointer-sized.
+- The callback is passed as `LongWord`. ISCC 6.7.1 rejects `NativeInt` in an external declaration ("Unknown type"), and Setup is always 32-bit, so `LongWord` is pointer-sized.
 - Every `BeginBusy` is paired with `EndBusy` in a `try … finally`, so an exception can't leave the buttons disabled.
 
 *Alternative: let `Show` alone handle the buttons.* Rejected: the docs don't say what it does to them.

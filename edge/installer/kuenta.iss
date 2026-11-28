@@ -272,7 +272,8 @@ begin
     Log('stderr ' + Copy(Trim(RunErr), 1, 2000));
 end;
 
-function SetTimer(hWnd, nIDEvent, uElapse: LongWord; lpTimerFunc: NativeInt): LongWord;
+// Setup is always 32-bit, so LongWord holds the callback pointer.
+function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: LongWord): LongWord;
   external 'SetTimer@user32.dll stdcall';
 function KillTimer(hWnd, uIDEvent: LongWord): Boolean;
   external 'KillTimer@user32.dll stdcall';
