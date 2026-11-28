@@ -25,13 +25,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root    = Split-Path -Parent $PSScriptRoot
 $NodeEnv = Join-Path $Root 'env\edge-node.env'
-. (Join-Path $PSScriptRoot 'printer-config.ps1') -NoRun
-
 if (-not (Test-Path $NodeEnv)) { throw "Missing $NodeEnv. Install the box first." }
 
+# Read before the dot-source below, which replaces $PSBoundParameters.
 $given = @($PSBoundParameters.Keys | Where-Object { $_ -in 'Name', 'NameHex', 'None' })
 if ($given.Count -ne 1) { throw 'Pass -Name, -NameHex or -None.' }
 if ($None -and $Test) { throw '-Test needs a printer; it cannot be used with -None.' }
+$byHex = $PSBoundParameters.ContainsKey('NameHex')
+
+# Dot-sourcing binds printer-config.ps1's own -NameHex/-WidthMm/-Test here, so pass ours through.
+. (Join-Path $PSScriptRoot 'printer-config.ps1') -NoRun -NameHex $NameHex -WidthMm $WidthMm -Test:$Test
 
 function Set-EnvFileValue([string]$path, [string]$key, [string]$value) {
   # -Encoding UTF8 on the read too: 5.1 defaults to ANSI and would double-encode the comments.
@@ -52,7 +55,7 @@ if ($None) {
   Set-EnvFileValue $NodeEnv 'PRINTER_TARGET' "''"
   $summary = 'Printer: none (browser printing)'
 } else {
-  if ($PSBoundParameters.ContainsKey('NameHex')) {
+  if ($byHex) {
     $Name = ConvertFrom-NameHex $NameHex
     if ($null -eq $Name) { throw "-NameHex '$NameHex' is not valid." }
   }
