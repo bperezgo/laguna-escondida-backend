@@ -47,6 +47,8 @@ Telemetry is **opt-in** and runs on its own path, separate from the business-dat
 | `installer/` | The `KuentaSetup-<v>.exe` wizard (`kuenta.iss`), its build (`build-installer.ps1`), exit-code table and licence texts; `installer/test/` holds the stub cloud and the silent install test |
 | `scripts/preflight.ps1`, `enroll.ps1`, `write-box-config.ps1`, `setup-box.ps1`, `create-shortcut.ps1` | The installer's steps (check the PC, sign in + enroll, write config, database/services/verify/shortcut, shortcut); each runs without the wizard |
 | `scripts/set-lan-ip.ps1` | Re-point the box at its current LAN IP after DHCP moved it (run as Admin) |
+| `scripts/printer-config.ps1` | List printers / print a test ticket (used by the installer); `test-printer-config.ps1` checks it |
+| `scripts/set-printer.ps1` | Choose, remove or test the box's printer (`-Apply` restarts edge-node; run as Admin) |
 | `env/box.env.example` | Template for this box's LAN IP/subnet; copy to `env/box.env` (gitignored) |
 | `scripts/releases.ps1` | Which `edge/*` release a box takes (newest one whose `min_cloud` the cloud satisfies); `test-releases.ps1` checks it |
 | `env/edge-node.env.example` | Template for the backend's per-box config; copy to `env/edge-node.env` (gitignored) |

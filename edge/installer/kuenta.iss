@@ -59,6 +59,7 @@ Source: "..\scripts\preflight.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\scripts\enroll.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\scripts\lock-root.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\scripts\lan-config.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\scripts\printer-config.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#StageDir}\artifacts\vcredist\VC_redist.x64.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [InstallDelete]
@@ -94,6 +95,8 @@ const
   Root = 'C:\kuentapos';
   BuiltInCloudUrl = '{#CloudUrl}';
   DefaultLanHost = 'pos.kuenta.lan';  // only when the default network check failed; lan-config.ps1 owns it
+  PrinterHelp = 'Revise que la impresora esté encendida, tenga papel y esté conectada por USB. ' +
+    'Si la línea de números se corta, elija 58 mm y pruebe de nuevo.';
 
 var
   SignInPage: TInputQueryWizardPage;
@@ -118,6 +121,12 @@ var
   Busy: Boolean;         // a script started from a wizard button is running
   BusyTimer: LongWord;
   BusyNextEnabled, BusyBackEnabled, BusyCancelEnabled: Boolean;
+  PrinterPage: TWizardPage;
+  PrinterCombo, WidthCombo: TNewComboBox;
+  TestButton: TNewButton;
+  PrinterNames: TArrayOfString;  // the Windows name of each combo item; item 0 is '' (no printer)
+  PrintersListed: Boolean;
+  PrinterName, PrinterWidth, OldPrinterName, OldPrinterWidth: String;  // PrinterName '' = no printer
 
 // lpValue 0 (NULL) removes the variable from this process and from everything it starts.
 function SetEnvironmentVariable(lpName: String; lpValue: Cardinal): Boolean;
@@ -502,6 +511,144 @@ begin
   end;
 end;
 
+function PrinterConfigScript: String;
+begin
+  ExtractTemporaryFile('printer-config.ps1');
+  Result := ExpandConstant('{tmp}\printer-config.ps1');
+end;
+
+// Any printer name, safe inside a quoted argument; printer-config.ps1 decodes it.
+function NameToHex(const S: String): String;
+var I: Integer;
+begin
+  Result := '';
+  for I := 1 to Length(S) do Result := Result + Format('%.4x', [Ord(S[I])]);
+end;
+
+function PrinterArgs(const Name, Width: String): String;
+begin
+  Result := '-NameHex "' + NameToHex(Name) + '" -WidthMm ' + Width;
+end;
+
+// A value of env\edge-node.env, without one pair of surrounding quotes; '' when absent.
+function NodeEnvValue(const Lines: TArrayOfString; const Key: String): String;
+var I: Integer; S: String;
+begin
+  Result := '';
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    S := Trim(Lines[I]);
+    if Pos(Key + '=', S) = 1 then
+    begin
+      Result := Trim(Copy(S, Length(Key) + 2, Length(S)));
+      if (Length(Result) >= 2) and ((Result[1] = '''') or (Result[1] = '"')) and (Result[Length(Result)] = Result[1]) then
+        Result := Copy(Result, 2, Length(Result) - 2);
+      Exit;
+    end;
+  end;
+end;
+
+// A repair starts from the box's current printer.
+procedure ReadOldPrinter;
+var Lines: TArrayOfString;
+begin
+  OldPrinterName := '';
+  OldPrinterWidth := '80';
+  if (Mode <> 'repair') or not LoadStringsFromFile(Root + '\env\edge-node.env', Lines) then Exit;
+  if NodeEnvValue(Lines, 'PRINTER_TRANSPORT') = 'windows' then OldPrinterName := NodeEnvValue(Lines, 'PRINTER_TARGET');
+  if NodeEnvValue(Lines, 'PRINTER_WIDTH_MM') = '58' then OldPrinterWidth := '58';
+end;
+
+procedure AddPrinterItem(const Name, Caption: String);
+var N: Integer;
+begin
+  N := GetArrayLength(PrinterNames);
+  SetArrayLength(PrinterNames, N + 1);
+  PrinterNames[N] := Name;
+  PrinterCombo.Items.Add(Caption);
+end;
+
+procedure ListPrinters;
+var Output, Rest, Line, Name: String; P, I, Sel: Integer; Found: Boolean;
+begin
+  PrintersListed := True;
+  PrinterCombo.Items.Clear;
+  SetArrayLength(PrinterNames, 0);
+  AddPrinterItem('', 'Ninguna — imprimir desde el navegador');
+  ReadOldPrinter;
+  if RunPS(PrinterConfigScript, '-List', '', Output, False) <> 0 then
+    Log('printer list failed: ' + Trim(Output))
+  else
+  begin
+    Rest := Output;
+    while Rest <> '' do
+    begin
+      P := Pos(#10, Rest);
+      if P = 0 then
+      begin
+        Line := Rest;
+        Rest := '';
+      end
+      else
+      begin
+        Line := Copy(Rest, 1, P - 1);
+        Rest := Copy(Rest, P + 1, Length(Rest));
+      end;
+      Name := JsonField(Trim(Line), 'name');
+      if Name <> '' then AddPrinterItem(Name, Name);
+    end;
+  end;
+  Sel := 0;
+  if OldPrinterName <> '' then
+  begin
+    Found := False;
+    for I := 1 to GetArrayLength(PrinterNames) - 1 do
+      if PrinterNames[I] = OldPrinterName then
+      begin
+        Found := True;
+        Sel := I;
+      end;
+    if not Found then
+    begin
+      // Keeps a renamed or unplugged printer selectable, so Next without changes keeps it.
+      AddPrinterItem(OldPrinterName, OldPrinterName + ' (no encontrada)');
+      Sel := GetArrayLength(PrinterNames) - 1;
+    end;
+  end;
+  PrinterCombo.ItemIndex := Sel;
+  if OldPrinterWidth = '58' then WidthCombo.ItemIndex := 1 else WidthCombo.ItemIndex := 0;
+end;
+
+function SelectedWidth: String;
+begin
+  if WidthCombo.ItemIndex = 1 then Result := '58' else Result := '80';
+end;
+
+procedure TestButtonClick(Sender: TObject);
+var Output, Err: String; RC: Integer;
+begin
+  if Busy then Exit;
+  if PrinterCombo.ItemIndex <= 0 then
+  begin
+    MsgBox('Elija una impresora para probar.', mbInformation, MB_OK);
+    Exit;
+  end;
+  BeginBusy('Imprimiendo la prueba…');
+  try
+    RC := RunPS(PrinterConfigScript, '-Test ' + PrinterArgs(PrinterNames[PrinterCombo.ItemIndex], SelectedWidth), '', Output, False);
+  finally
+    EndBusy;
+  end;
+  if RC <> 0 then
+  begin
+    Err := JsonField(Output, 'error');
+    if Err = '' then Err := ExitMessage(38);
+    MsgBox(Err + #13#10#13#10 + PrinterHelp, mbError, MB_OK);
+  end
+  else if MsgBox('¿Salió el ticket de prueba y se ve completa la línea de números?', mbConfirmation, MB_YESNO) = IDNO then
+    MsgBox(PrinterHelp, mbInformation, MB_OK);
+end;
+
 procedure IpComboChange(Sender: TObject);
 begin
   if IpCombo.ItemIndex >= 0 then CidrEdit.Text := AddrCidr[IpCombo.ItemIndex];
@@ -624,6 +771,61 @@ begin
     'y esa IP fija para este equipo.';
 end;
 
+function AddPrinterLabel(const Caption: String; Top: Integer): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(PrinterPage);
+  Result.Parent := PrinterPage.Surface;
+  Result.Caption := Caption;
+  Result.Left := 0;
+  Result.Top := Top;
+  Result.Width := PrinterPage.SurfaceWidth;
+end;
+
+function AddPrinterCombo(Lbl: TNewStaticText): TNewComboBox;
+begin
+  Result := TNewComboBox.Create(PrinterPage);
+  Result.Parent := PrinterPage.Surface;
+  Result.Style := csDropDownList;
+  Result.Left := 0;
+  Result.Top := Lbl.Top + Lbl.Height + ScaleY(4);
+  Result.Width := PrinterPage.SurfaceWidth;
+end;
+
+procedure CreatePrinterPage;
+var Lbl, HintText: TNewStaticText;
+begin
+  PrinterPage := CreateCustomPage(NetworkPage.ID, 'Impresora de tickets', 'Elija dónde imprime la caja las cuentas');
+  Lbl := AddPrinterLabel('Impresora:', 0);
+  PrinterCombo := AddPrinterCombo(Lbl);
+  PrinterCombo.Items.Add('Ninguna — imprimir desde el navegador');
+  PrinterCombo.ItemIndex := 0;
+  SetArrayLength(PrinterNames, 1);
+  PrinterNames[0] := '';
+  Lbl := AddPrinterLabel('Ancho del papel:', PrinterCombo.Top + PrinterCombo.Height + ScaleY(12));
+  WidthCombo := AddPrinterCombo(Lbl);
+  WidthCombo.Items.Add('80 mm');
+  WidthCombo.Items.Add('58 mm');
+  WidthCombo.ItemIndex := 0;
+  TestButton := TNewButton.Create(PrinterPage);
+  TestButton.Parent := PrinterPage.Surface;
+  TestButton.Caption := 'Imprimir prueba';
+  TestButton.Left := 0;
+  TestButton.Top := WidthCombo.Top + WidthCombo.Height + ScaleY(12);
+  TestButton.Width := ScaleX(140);
+  TestButton.Height := WizardForm.NextButton.Height;
+  TestButton.OnClick := @TestButtonClick;
+  HintText := TNewStaticText.Create(PrinterPage);
+  HintText.Parent := PrinterPage.Surface;
+  HintText.AutoSize := False;
+  HintText.WordWrap := True;
+  HintText.Left := 0;
+  HintText.Top := TestButton.Top + TestButton.Height + ScaleY(12);
+  HintText.Width := PrinterPage.SurfaceWidth;
+  HintText.Height := ScaleY(64);
+  HintText.Caption := 'La impresora debe estar instalada en Windows y conectada por USB. Si elige Ninguna, la caja imprime ' +
+    'desde el navegador. Puede cambiarla después con scripts\set-printer.ps1.';
+end;
+
 procedure InitializeWizard;
 begin
   // The label fills the page by default; shrinking it to its text leaves room for the checkbox below.
@@ -636,7 +838,8 @@ begin
   NetworkBox.Caption := 'Configurar la red manualmente (avanzado)';
   NetworkBox.Visible := Mode = 'fresh';
   CreateNetworkPage;
-  SignInPage := CreateInputQueryPage(NetworkPage.ID, 'Conecte la caja a Kuenta',
+  CreatePrinterPage;
+  SignInPage := CreateInputQueryPage(PrinterPage.ID, 'Conecte la caja a Kuenta',
     'Escriba el código de instalación de su restaurante',
     'Encuéntralo en la nube: Instalar caja. El código vale 30 minutos y sirve una sola vez.');
   SignInPage.Add('Código:', False);
@@ -694,6 +897,11 @@ begin
           if NetHost <> '' then HostEdit.Text := NetHost else HostEdit.Text := DefaultLanHost;
         end;
       end;
+      if Result and not PrintersListed then
+      begin
+        BeginBusy('Buscando impresoras…');
+        ListPrinters;
+      end;
     finally
       EndBusy;
     end;
@@ -727,6 +935,12 @@ begin
       MsgBox(Msg, mbError, MB_OK);
       Result := False;
     end;
+  end
+  else if CurPageID = PrinterPage.ID then
+  begin
+    // Testing is optional, so the choice is taken as it is.
+    PrinterName := PrinterNames[PrinterCombo.ItemIndex];
+    PrinterWidth := SelectedWidth;
   end
   else if CurPageID = SignInPage.ID then
   begin
@@ -773,6 +987,29 @@ begin
   Log('lock-root ' + Trim(Output));
 end;
 
+// Silent runs only: a printer named in KUENTA_SETUP_PRINTER must exist before the code is used.
+function CheckSilentPrinter(var Msg: String): Boolean;
+var Output: String;
+begin
+  PrinterName := GetEnv('KUENTA_SETUP_PRINTER');
+  PrinterWidth := GetEnv('KUENTA_SETUP_PRINTER_WIDTH');
+  if PrinterWidth = '' then PrinterWidth := '80';
+  // A silent repair without the variable keeps the printer: nothing differs, so nothing runs.
+  OldPrinterName := '';
+  OldPrinterWidth := '';
+  if PrinterName = '' then OldPrinterWidth := PrinterWidth;
+  Msg := '';
+  Result := True;
+  if PrinterName = '' then Exit;
+  if RunPS(PrinterConfigScript, '-Check ' + PrinterArgs(PrinterName, PrinterWidth), '', Output, False) <> 0 then
+  begin
+    Msg := JsonField(Output, 'error');
+    Log('printer check failed: ' + Msg);
+    Msg := ExitMessage(38) + ' ' + Msg;
+    Result := False;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Msg, EnrollCode, BoxName: String; RC: Integer;
 begin
@@ -780,6 +1017,11 @@ begin
   if WizardSilent then
   begin
     if DoPreflight(Msg) <> 0 then
+    begin
+      Result := Msg;
+      Exit;
+    end;
+    if not CheckSilentPrinter(Msg) then
     begin
       Result := Msg;
       Exit;
@@ -857,6 +1099,21 @@ begin
       RaiseException(ExitMessage(Code));
     end;
   end;
+  if ((Mode = 'fresh') and (PrinterName <> '')) or
+     ((Mode = 'repair') and ((PrinterName <> OldPrinterName) or ((PrinterName <> '') and (PrinterWidth <> OldPrinterWidth)))) then
+  begin
+    WizardForm.StatusLabel.Caption := 'Configurando la impresora...';
+    if PrinterName = '' then
+      Code := RunPS(Root + '\scripts\set-printer.ps1', '-None', '', Output, False)
+    else
+      Code := RunPS(Root + '\scripts\set-printer.ps1', PrinterArgs(PrinterName, PrinterWidth), '', Output, False);
+    if Code <> 0 then
+    begin
+      Log('set-printer failed: ' + Trim(Output));
+      FailCode := 38;
+      RaiseException(ExitMessage(38));
+    end;
+  end;
   Progress := ExpandConstant('{tmp}\setup-progress.jsonl');
   Code := RunPS(Root + '\scripts\setup-box.ps1', '-ProgressFile "' + Progress + '"', '', Output, True);
   if Code = 34 then
@@ -919,6 +1176,10 @@ begin
   begin
     Addr := FinishAddresses;
     if Addr <> '' then Txt := Txt + #13#10#13#10 + Addr;
+    if PrinterName <> '' then
+      Txt := Txt + #13#10#13#10 + 'Impresora de tickets: ' + PrinterName + ' (' + PrinterWidth + ' mm).'
+    else
+      Txt := Txt + #13#10#13#10 + 'La caja imprime desde el navegador (sin impresora de tickets).';
   end;
   if SyncWarning then
     Txt := Txt + #13#10#13#10 + 'Atención: ' + ExitMessage(34);
