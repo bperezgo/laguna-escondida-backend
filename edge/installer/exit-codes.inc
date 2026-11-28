@@ -20,6 +20,7 @@ begin
     35: Result := 'No se pudo instalar el componente de Microsoft Visual C++ que Kuenta necesita. Reinicie el equipo e intente de nuevo.';
     36: Result := 'No se pudieron asegurar los permisos de C:\kuentapos. No se copió ningún archivo.';
     37: Result := 'La red elegida no sirve para la caja.';
+    38: Result := 'No se pudo configurar la impresora.';
   else Result := 'Error inesperado (código ' + IntToStr(Code) + ').';
   end;
 end;

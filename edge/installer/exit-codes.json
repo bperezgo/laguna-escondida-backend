@@ -74,5 +74,9 @@
   "37": {
     "key": "network_invalid",
     "message": "La red elegida no sirve para la caja."
+  },
+  "38": {
+    "key": "printer_failed",
+    "message": "No se pudo configurar la impresora."
   }
 }

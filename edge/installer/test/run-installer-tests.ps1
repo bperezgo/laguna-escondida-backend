@@ -8,6 +8,9 @@
   repair (still one enroll call); uninstall keeps data; reinstall keeps data (still one enroll call);
   an uninstall with /PURGE removes everything (a look-alike trusted CA survives), and the next install
   is fresh and replaces the box in the cloud (/REPLACE);
+  a printer the PC does not have; a silent install with a printer (a file-port printer the test creates),
+  its test ticket at 58 mm, a switch to a second printer with set-printer.ps1 -Apply, a repair that keeps
+  it, and a later install without one, whose print route is 404;
   enroll.ps1 alone: a valid code, an invalid code, and a 409 then replace with the same code.
   A local standard user pre-creates the root with planted files and a link before the fresh install,
   and after the fresh install and the repair can neither change what SYSTEM runs nor read env\.
@@ -299,6 +302,20 @@ function Assert-Locked($u, [string] $when) {
 }
 function Owner([string] $path) { (Get-Acl $path).GetOwner([Security.Principal.SecurityIdentifier]).Value }
 
+function EnvLine([string] $path, [string] $key) {
+  Get-Content $path | Where-Object { $_ -match "^$key=" } | Select-Object -First 1
+}
+# 401 means the print route exists (behind sign-in); 404 means printing is off. Works on 5.1 and 7.
+function Print-Status {
+  try { (Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8080/api/device/print -UseBasicParsing).StatusCode }
+  catch { if ($_.Exception.Response) { [int] $_.Exception.Response.StatusCode } else { 0 } }
+}
+function Add-CiPrinter([string] $name, [string] $port) {
+  if (Test-Path $port) { Remove-Item $port -Force }
+  Add-PrinterPort -Name $port
+  Add-Printer -Name $name -DriverName 'Generic / Text Only' -PortName $port
+}
+
 function NodeId { ((Get-Content "$root\env\edge-node.env" | Where-Object { $_ -match '^NODE_ID=' }) -split '=', 2)[1] }
 
 $ok = Start-Stub $Port
@@ -306,6 +323,10 @@ $conflict = Start-Stub ($Port + 1) -Conflict
 $user = $null
 $canary = 'C:\ci-canary'
 $decoyTp = $null
+$ciPrinters = @(
+  @{ name = 'Kuenta CI Ticket'; port = (Join-Path $Work 'ci-ticket.prn') },
+  @{ name = 'Kuenta CI Ticket 2'; port = (Join-Path $Work 'ci-ticket-2.prn') }
+)
 $machineVars = 'EDGE_LAN_IP', 'EDGE_LAN_CIDR', 'EDGE_SITE_ADDR', 'EDGE_NODE_KEY_FILE', 'EDGE_TELEMETRY_BUFFER_DIR'
 $uninstallKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') |
   ForEach-Object { "$_\{6A1E8C52-3D0B-4B7E-9F4C-5C1D2E7A9B10}_is1" }
@@ -376,6 +397,15 @@ try {
   Assert (Select-String -Path $r.log -Pattern '192.0.2.1' -SimpleMatch -Quiet) 'the log names 192.0.2.1'
   Assert ((Enroll-Calls $ok) -eq $before) 'no enroll call was made'
 
+  Step 'Printer the PC does not have'
+  $before = Enroll-Calls $ok
+  $env:KUENTA_SETUP_PRINTER = 'Kuenta CI Missing'
+  try { $r = Install $ok 'bad-printer' } finally { Remove-Item Env:\KUENTA_SETUP_PRINTER -ErrorAction SilentlyContinue }
+  Assert ($r.code -ne 0) "a printer the PC does not have exits non-zero ($($r.code))"
+  Assert (-not (Test-Path $root)) 'nothing under C:\kuentapos'
+  Assert (Select-String -Path $r.log -Pattern 'Kuenta CI Missing' -SimpleMatch -Quiet) 'the log names Kuenta CI Missing'
+  Assert ((Enroll-Calls $ok) -eq $before) 'no enroll call was made'
+
   Step 'A standard user pre-creates the root'
   Remove-Item $canary -Recurse -Force -ErrorAction SilentlyContinue
   $null = As-User $user ({
@@ -392,8 +422,14 @@ try {
   Assert ((Owner $root) -eq $userSid) 'the standard user owns the pre-created root'
   Assert (Test-Path "$root\scripts\planted.ps1") 'the planted files exist'
 
-  Step 'Fresh install'
-  $r = Install $ok 'fresh' -Sample
+  Step 'Fresh install (with a printer)'
+  if ((Get-Service Spooler).Status -ne 'Running') { Start-Service Spooler }
+  if (-not (Get-PrinterDriver -Name 'Generic / Text Only' -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name 'Generic / Text Only' }
+  Add-CiPrinter $ciPrinters[0].name $ciPrinters[0].port
+  $env:KUENTA_SETUP_PRINTER = 'Kuenta CI Ticket'
+  $env:KUENTA_SETUP_PRINTER_WIDTH = '58'
+  try { $r = Install $ok 'fresh' -Sample }
+  finally { Remove-Item Env:\KUENTA_SETUP_PRINTER, Env:\KUENTA_SETUP_PRINTER_WIDTH -ErrorAction SilentlyContinue }
   Assert ($r.code -eq 0) "fresh install exits 0 ($($r.code))"
   $lanIp = BoxEnv 'EDGE_LAN_IP'; $lanCidr = BoxEnv 'EDGE_LAN_CIDR'
   Write-Host "  Network check: EDGE_LAN_IP=$lanIp EDGE_LAN_CIDR=$lanCidr"
@@ -461,10 +497,41 @@ try {
   & "$root\artifacts\postgres\bin\psql.exe" -h 127.0.0.1 -U laguna -d laguna_escondida -w -c 'CREATE TABLE ci_marker (v int); INSERT INTO ci_marker VALUES (42);' | Out-Null
   Assert ($LASTEXITCODE -eq 0) 'a marker row was written to the box database'
 
+  Step 'The printer chosen at install'
+  $nodeEnv = "$root\env\edge-node.env"
+  Assert ((EnvLine $nodeEnv 'PRINTER_TRANSPORT') -eq 'PRINTER_TRANSPORT=windows') 'edge-node.env has PRINTER_TRANSPORT=windows'
+  Assert ((EnvLine $nodeEnv 'PRINTER_TARGET') -eq "PRINTER_TARGET='Kuenta CI Ticket'") "edge-node.env has PRINTER_TARGET='Kuenta CI Ticket'"
+  Assert ((EnvLine $nodeEnv 'PRINTER_WIDTH_MM') -eq 'PRINTER_WIDTH_MM=58') 'edge-node.env has PRINTER_WIDTH_MM=58'
+  $st = Print-Status
+  Assert ($st -eq 401) "edge-node serves the print route, behind sign-in ($st)"
+  & "$root\scripts\set-printer.ps1" -Name 'Kuenta CI Ticket' -WidthMm 58 -Test
+  $port = $ciPrinters[0].port
+  foreach ($i in 1..10) { if ((Test-Path $port) -and (Get-Item $port).Length -gt 0) { break }; Start-Sleep 1 }
+  Assert ((Test-Path $port) -and (Get-Item $port).Length -gt 0) "the test ticket reached $port"
+  $ticket = (([IO.File]::ReadAllBytes($port)) | ForEach-Object { '{0:X2}' -f $_ }) -join ''
+  $hex = { param($t) (([Text.Encoding]::ASCII.GetBytes($t)) | ForEach-Object { '{0:X2}' -f $_ }) -join '' }
+  Assert ($ticket.Contains((& $hex 'Prueba de impresi'))) 'the ticket reads Prueba de impresi...'
+  Assert ($ticket.Contains('0A' + ('2D' * 32) + '0A')) 'the ticket has a 32-character ruler (58 mm)'
+  Assert (-not $ticket.Contains('2D' * 33)) 'and no longer one'
+
+  Step 'Changing the printer with set-printer.ps1 -Apply'
+  Add-CiPrinter $ciPrinters[1].name $ciPrinters[1].port
+  & "$root\scripts\set-printer.ps1" -Name 'Kuenta CI Ticket 2' -WidthMm 80 -Apply
+  $staged = "$root\artifacts\edge-node\.env"
+  Assert ((EnvLine $staged 'PRINTER_TARGET') -eq "PRINTER_TARGET='Kuenta CI Ticket 2'") 'the staged .env names Kuenta CI Ticket 2'
+  Assert ((EnvLine $staged 'PRINTER_WIDTH_MM') -eq 'PRINTER_WIDTH_MM=80') 'the staged .env has PRINTER_WIDTH_MM=80'
+  Assert ((Get-Service kuentapos-edge-node).Status -eq 'Running') 'kuentapos-edge-node is running'
+  $st = 0
+  foreach ($i in 1..30) { $st = Print-Status; if ($st -eq 401) { break }; Start-Sleep 2 }
+  Assert ($st -eq 401) "the print route is back after the restart ($st)"
+  Assert ((NodeId) -eq $nodeId) 'the node id is unchanged'
+  $printerTarget = EnvLine $nodeEnv 'PRINTER_TARGET'
+
   Step 'Re-run: repair'
   $r = Install $ok 'repair' -Sample
   Assert ($r.code -eq 0) "repair exits 0 ($($r.code))"
   Assert ((Get-FileHash "$root\env\box.env" -Algorithm SHA256).Hash -eq $boxEnvHash) 'the repair left box.env unchanged'
+  Assert ((EnvLine $nodeEnv 'PRINTER_TARGET') -eq $printerTarget) "the repair kept the printer ($printerTarget)"
   Assert-Samples 'repair'
   Assert ((Enroll-Calls $ok) -eq 1) 'still one enroll call'
   Assert ((NodeId) -eq $nodeId) 'the node id is unchanged'
@@ -529,12 +596,19 @@ try {
   $v = (& "$root\artifacts\postgres\bin\psql.exe" -h 127.0.0.1 -U laguna -d laguna_escondida -w -tAc "SELECT to_regclass('ci_marker')" | Out-String).Trim()
   Assert ($v -eq '') "the old database is gone (to_regclass: '$v')"
   Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+  Assert ((EnvLine "$root\env\edge-node.env" 'PRINTER_TRANSPORT') -eq 'PRINTER_TRANSPORT=none') 'without a printer, PRINTER_TRANSPORT=none'
+  $st = Print-Status
+  Assert ($st -eq 404) "without a printer, the print route is off ($st)"
 
 }
 finally {
   if ($user) { & net.exe user $user.name /delete 2>&1 | Out-Null }
   Remove-Item $canary -Recurse -Force -ErrorAction SilentlyContinue
   if ($decoyTp) { Remove-Item "Cert:\LocalMachine\Root\$decoyTp" -ErrorAction SilentlyContinue }
+  foreach ($cp in $ciPrinters) {
+    Remove-Printer -Name $cp.name -ErrorAction SilentlyContinue
+    Remove-PrinterPort -Name $cp.port -ErrorAction SilentlyContinue
+  }
   Stop-Stub $conflict
   if (-not $KeepInstalled) { Stop-Stub $ok }
 }

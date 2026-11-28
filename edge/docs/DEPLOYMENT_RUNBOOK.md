@@ -59,9 +59,9 @@ an administrator of the restaurant gets it in the cloud app under **Instalar caj
    the Start menu does the same.
 
 What the installer wrote, in case support needs it: `env\box.env` (the PC's LAN address and subnet),
-`env\edge-node.env` (the enrollment values and a generated database password; readable only by
-Administrators and SYSTEM), `logs\setup.log`. Ticket printing is off (`PRINTER_TRANSPORT=none`): the
-POS prints through the browser. The installation code is never written anywhere.
+`env\edge-node.env` (the enrollment values, a generated database password and the printer; readable only by
+Administrators and SYSTEM), `logs\setup.log`. With no printer chosen, ticket printing is off
+(`PRINTER_TRANSPORT=none`): the POS prints through the browser. The installation code is never written anywhere.
 
 **Running it again** on a PC that already has a box is a *repair*: no code, no new enrollment,
 configuration and data untouched; services and the updater task are registered again and older
@@ -78,6 +78,21 @@ programs and shortcuts, then asks whether to also delete the box's data (**No** 
   the installer asks to replace it; answer yes. Whatever the box had not synced is lost.
 
 A silent uninstall (`unins000.exe /VERYSILENT /SUPPRESSMSGBOXES`) keeps the data; add `/PURGE` to delete it.
+
+**Printer.** The installer's *Impresora de tickets* screen lists the printers installed in Windows
+for the whole PC (a USB receipt printer; not PDF, XPS, fax, or one user's network connection), a
+paper width of 80 or 58 mm, and an *Imprimir prueba* button that prints a test ticket. A repair
+shows the current printer. After install, from an elevated PowerShell in `C:\kuentapos`:
+
+```powershell
+Get-Printer | Select-Object Name, PortName                                 # the exact Windows name
+.\scripts\set-printer.ps1 -Name 'POS-80' -WidthMm 80 -Apply -Test          # use it and print a test
+.\scripts\set-printer.ps1 -None -Apply                                     # back to browser printing
+```
+
+If the test ticket's number line is cut, use `-WidthMm 58`. A silent install takes
+`KUENTA_SETUP_PRINTER` (the Windows name) and `KUENTA_SETUP_PRINTER_WIDTH` (80 or 58); a printer the
+PC does not have fails the install before the code is used.
 
 **Assisted or scripted install** (also what CI does):
 
