@@ -182,7 +182,7 @@ function Sample-Tree([int] $setupPid) {
     $err = 0
     $e = [Ci.Proc]::ReadEnv([int] $d.ProcessId, [ref] $err)
     $script:Samples.Add([pscustomobject]@{
-      Pid = $d.ProcessId; ParentPid = $d.ParentProcessId; Name = $d.Name; Cmd = "$($d.CommandLine)"
+      Pid = $d.ProcessId; ParentPid = $d.ParentProcessId; Name = $d.Name; Cmd = "$($d.CommandLine)"; Created = $d.CreationDate
       HasInput = [bool]($e -and $e.Contains('KUENTA_SCRIPT_INPUT=')); Visible = ($visible -contains [int] $d.ProcessId)
     })
   }
@@ -209,16 +209,28 @@ function Assert-Samples([string] $when) {
   }
   # Setup itself (its re-launched .tmp copy) holds the variable while a script runs; nothing else may.
   # A console host created for one of those two scripts is made while setup still holds the variable.
-  # A process that is exiting reports an empty command line; keep the one it was sampled with.
-  $cmdOf = @{}
-  foreach ($x in $s) { if ($x.Cmd) { $cmdOf[[int] $x.Pid] = $x.Cmd } }
+  # Windows reuses pids, and a console host can outlive the script it served: a child's parent is the
+  # sampled process with that pid that started before it. An exiting process reports an empty command line.
+  $byPid = @{}
+  foreach ($x in $s) {
+    if (-not $x.Cmd) { continue }
+    $k = [int] $x.Pid
+    if (-not $byPid.ContainsKey($k)) { $byPid[$k] = @() }
+    $byPid[$k] += $x
+  }
+  $parentCmd = {
+    param($child)
+    $c = @($byPid[[int] $child.ParentPid] | Where-Object { $_.Created -and $child.Created -and $_.Created -le $child.Created } |
+      Sort-Object Created -Descending | Select-Object -First 1)
+    if ($c) { $c[0].Cmd } else { '' }
+  }
   $leaks = @($s | Where-Object {
     $proc = $_
-    $own = "$($proc.Cmd) $($cmdOf[[int] $proc.ParentPid])"
+    $own = "$($proc.Cmd) $(& $parentCmd $proc)"
     $_.HasInput -and $_.Name -notlike '*.tmp' -and $_.Name -notlike 'KuentaSetup*' -and
       -not ($script:ScriptsThatReadInput | Where-Object { $own -like "*$_*" })
   })
-  Assert (-not $leaks) "$when : KUENTA_SCRIPT_INPUT only in enroll and write-box-config ($(($leaks | Sort-Object Pid -Unique | ForEach-Object { "$($_.Name) $($_.Pid) $($_.Cmd) <- parent $($_.ParentPid): $($cmdOf[[int] $_.ParentPid])" }) -join '; '))"
+  Assert (-not $leaks) "$when : KUENTA_SCRIPT_INPUT only in enroll and write-box-config ($(($leaks | Sort-Object Pid -Unique | ForEach-Object { "$($_.Name) $($_.Pid) $($_.Cmd) <- parent $($_.ParentPid): $(& $parentCmd $_)" }) -join '; '))"
   $script:Samples.Clear()
 }
 function New-StandardUser {
