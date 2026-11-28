@@ -310,10 +310,10 @@ function Print-Status {
   try { (Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8080/api/device/print -UseBasicParsing).StatusCode }
   catch { if ($_.Exception.Response) { [int] $_.Exception.Response.StatusCode } else { 0 } }
 }
-function Add-CiPrinter([string] $name, [string] $port) {
-  if (Test-Path $port) { Remove-Item $port -Force }
-  Add-PrinterPort -Name $port
-  Add-Printer -Name $name -DriverName 'Generic / Text Only' -PortName $port
+function Add-CiPrinter([string] $name, [string] $ticketFile) {
+  if (Test-Path $ticketFile) { Remove-Item $ticketFile -Force }
+  Add-PrinterPort -Name $ticketFile
+  Add-Printer -Name $name -DriverName 'Generic / Text Only' -PortName $ticketFile
 }
 
 function NodeId { ((Get-Content "$root\env\edge-node.env" | Where-Object { $_ -match '^NODE_ID=' }) -split '=', 2)[1] }
@@ -505,10 +505,10 @@ try {
   $st = Print-Status
   Assert ($st -eq 401) "edge-node serves the print route, behind sign-in ($st)"
   & "$root\scripts\set-printer.ps1" -Name 'Kuenta CI Ticket' -WidthMm 58 -Test
-  $port = $ciPrinters[0].port
-  foreach ($i in 1..10) { if ((Test-Path $port) -and (Get-Item $port).Length -gt 0) { break }; Start-Sleep 1 }
-  Assert ((Test-Path $port) -and (Get-Item $port).Length -gt 0) "the test ticket reached $port"
-  $ticket = (([IO.File]::ReadAllBytes($port)) | ForEach-Object { '{0:X2}' -f $_ }) -join ''
+  $ticketFile = $ciPrinters[0].port
+  foreach ($i in 1..10) { if ((Test-Path $ticketFile) -and (Get-Item $ticketFile).Length -gt 0) { break }; Start-Sleep 1 }
+  Assert ((Test-Path $ticketFile) -and (Get-Item $ticketFile).Length -gt 0) "the test ticket reached $ticketFile"
+  $ticket = (([IO.File]::ReadAllBytes($ticketFile)) | ForEach-Object { '{0:X2}' -f $_ }) -join ''
   $hex = { param($t) (([Text.Encoding]::ASCII.GetBytes($t)) | ForEach-Object { '{0:X2}' -f $_ }) -join '' }
   Assert ($ticket.Contains((& $hex 'Prueba de impresi'))) 'the ticket reads Prueba de impresi...'
   Assert ($ticket.Contains('0A' + ('2D' * 32) + '0A')) 'the ticket has a 32-character ruler (58 mm)'
