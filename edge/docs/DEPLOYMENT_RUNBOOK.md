@@ -68,6 +68,14 @@ configuration and data untouched; services and the updater task are registered a
 programs are brought up to the installer's version (never downgraded). A PC with a database but no
 configuration is refused: contact support, nothing is changed.
 
+A repair can also change the box's network: tick **Cambiar la red de la caja (avanzado)** on the
+welcome page and the network screen opens with the current IP, allowed network and name. A
+silent repair does the same with `KUENTA_SETUP_LAN_IP`, `KUENTA_SETUP_LAN_CIDR` or
+`KUENTA_SETUP_LAN_HOST` (unset ones keep their value; `none` removes the name). The values are
+checked as on a fresh install, before the services stop, so a refused one changes nothing. The
+desktop shortcut opens `https://<name>` when the PC resolves the name to the box, otherwise
+`https://<ip>`; `set-lan-ip.ps1` rebuilds it.
+
 **Uninstall** (Windows Settings → Apps → Kuenta) removes the services, updater task, firewall rule,
 programs and shortcuts, then asks whether to also delete the box's data (**No** is the default):
 

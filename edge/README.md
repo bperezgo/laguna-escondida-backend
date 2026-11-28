@@ -47,6 +47,7 @@ Telemetry is **opt-in** and runs on its own path, separate from the business-dat
 | `installer/` | The `KuentaSetup-<v>.exe` wizard (`kuenta.iss`), its build (`build-installer.ps1`), exit-code table and licence texts; `installer/test/` holds the stub cloud and the silent install test |
 | `scripts/preflight.ps1`, `enroll.ps1`, `write-box-config.ps1`, `setup-box.ps1`, `create-shortcut.ps1` | The installer's steps (check the PC, sign in + enroll, write config, database/services/verify/shortcut, shortcut); each runs without the wizard |
 | `scripts/set-lan-ip.ps1` | Re-point the box at its current LAN IP after DHCP moved it (run as Admin) |
+| `scripts/set-box-network.ps1` | Write a checked IP, network and name to `box.env` (used by a repair) |
 | `scripts/printer-config.ps1` | List printers / print a test ticket (used by the installer); `test-printer-config.ps1` checks it |
 | `scripts/set-printer.ps1` | Choose, remove or test the box's printer (`-Apply` restarts edge-node; run as Admin) |
 | `env/box.env.example` | Template for this box's LAN IP/subnet; copy to `env/box.env` (gitignored) |
@@ -81,7 +82,10 @@ Telemetry is **opt-in** and runs on its own path, separate from the business-dat
 The installer serves `pos.kuenta.lan` and the box IP by default. To pick another address, network
 or name, tick **Configurar la red manualmente (avanzado)** on its welcome page; a silent install
 takes `KUENTA_SETUP_LAN_IP`, `KUENTA_SETUP_LAN_CIDR` and `KUENTA_SETUP_LAN_HOST` (`none` = IP only).
-The box never answers DNS: the gateway holds the record.
+A repair offers the same screen as **Cambiar la red de la caja (avanzado)**, prefilled with the box's
+values, and a silent repair applies the same variables when set. The box never answers DNS: the
+gateway holds the record. The box's "Kuenta" shortcut opens `https://<name>` once the PC resolves
+the name to the box, otherwise `https://<ip>`.
 
 Manage individual services with `services\<name>.exe status|stop|start` (e.g.
 `services\caddy.exe status`).

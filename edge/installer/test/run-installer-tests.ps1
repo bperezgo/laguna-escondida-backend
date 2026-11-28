@@ -11,6 +11,9 @@
   a printer the PC does not have; a silent install with a printer (a file-port printer the test creates),
   its test ticket at 58 mm, a switch to a second printer with set-printer.ps1 -Apply, a repair that keeps
   it, and a later install without one, whose print route is 404;
+  the shortcut opens https://<box IP>; a silent repair that renames the box (certificate and shortcut
+  follow), and one that refuses a network wider than the rule while the box keeps running; a box
+  without a name;
   enroll.ps1 alone: a valid code, an invalid code, and a 409 then replace with the same code.
   A local standard user pre-creates the root with planted files and a link before the fresh install,
   and after the fresh install and the repair can neither change what SYSTEM runs nor read env\.
@@ -51,6 +54,16 @@ function BoxEnv([string] $key) {
 }
 # The subjectAltName text of the certificate the box serves for $name (SNI); matched by OID, as the name is
 # localized. tls internal issues one certificate per name, so each name and the IP are read apart.
+# The address the Kuenta desktop shortcut opens.
+function Get-ShortcutUrl {
+  $lnk = "$env:PUBLIC\Desktop\Kuenta.lnk"
+  if (Test-Path $lnk) {
+    $args0 = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).Arguments
+    return ($args0 -replace '^.*--app=', '').Trim()
+  }
+  $l = Get-Content "$env:PUBLIC\Desktop\Kuenta.url" | Where-Object { $_ -match '^URL=' } | Select-Object -First 1
+  return ($l -split '=', 2)[1].Trim()
+}
 function Get-ServedSan([string] $ip, [string] $name = $ip) {
   $tcp = New-Object Net.Sockets.TcpClient($ip, 443)
   try {
@@ -323,6 +336,8 @@ $conflict = Start-Stub ($Port + 1) -Conflict
 $user = $null
 $canary = 'C:\ci-canary'
 $decoyTp = $null
+$hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
+$hostsBak = Join-Path $Work 'hosts.bak'
 $ciPrinters = @(
   @{ name = 'Kuenta CI Ticket'; port = (Join-Path $Work 'ci-ticket.prn') },
   @{ name = 'Kuenta CI Ticket 2'; port = (Join-Path $Work 'ci-ticket-2.prn') }
@@ -474,6 +489,9 @@ try {
   $nk += @(Select-String -Path $r.log -Pattern $script:Secrets[1] -SimpleMatch -List)
   Assert (-not $nk) "the node key is only in env\ ($(($nk | ForEach-Object Path) -join ', '))"
   Assert ((Test-Path "$env:PUBLIC\Desktop\Kuenta.lnk") -or (Test-Path "$env:PUBLIC\Desktop\Kuenta.url")) 'the Kuenta shortcut exists'
+  # The runner can't resolve pos.kuenta.lan, so the shortcut falls back to the IP.
+  $url = Get-ShortcutUrl
+  Assert ($url -eq "https://$lanIp") "the shortcut opens https://$lanIp ($url)"
   Assert (-not @(Get-Service laguna-* -ErrorAction SilentlyContinue)) 'no laguna service exists'
   Assert (-not (Get-ScheduledTask 'Laguna Updater' -ErrorAction SilentlyContinue)) 'no "Laguna Updater" task exists'
   Assert (-not (Get-NetFirewallRule -DisplayName 'Laguna POS - Caddy (LAN tablets)' -ErrorAction SilentlyContinue)) 'no "Laguna POS" firewall rule exists'
@@ -539,6 +557,36 @@ try {
   Assert ($LASTEXITCODE -eq 0) 'verify-install passes after repair'
   Assert-Locked $user 'after the repair'
 
+  Step 'Repair changes the local name'
+  Copy-Item $hostsFile $hostsBak -Force
+  Add-Content $hostsFile "`r`n$lanIp caja.kuenta.lan" -Encoding ascii
+  $before = Enroll-Calls $ok
+  $env:KUENTA_SETUP_LAN_HOST = 'caja.kuenta.lan'
+  try { $r = Install $ok 'repair-host' } finally { Remove-Item Env:\KUENTA_SETUP_LAN_HOST -ErrorAction SilentlyContinue }
+  Assert ($r.code -eq 0) "the renaming repair exits 0 ($($r.code))"
+  Assert ((Enroll-Calls $ok) -eq $before) 'no enroll call was made'
+  Assert ((BoxEnv 'EDGE_LAN_HOST') -eq 'caja.kuenta.lan') "box.env has EDGE_LAN_HOST=caja.kuenta.lan ($(BoxEnv 'EDGE_LAN_HOST'))"
+  Assert ((BoxEnv 'EDGE_LAN_IP') -eq $lanIp) 'the IP is unchanged'
+  $siteAddr = [Environment]::GetEnvironmentVariable('EDGE_SITE_ADDR', 'Machine')
+  Assert ($siteAddr -eq "caja.kuenta.lan, $lanIp") "EDGE_SITE_ADDR is the new name and the box IP ($siteAddr)"
+  $san = Get-ServedSan $lanIp 'caja.kuenta.lan'
+  Assert ($san -match [regex]::Escape('caja.kuenta.lan')) "the certificate served for caja.kuenta.lan names it ($san)"
+  $url = Get-ShortcutUrl
+  Assert ($url -eq 'https://caja.kuenta.lan') "the shortcut opens https://caja.kuenta.lan ($url)"
+  Assert ((NodeId) -eq $nodeId) 'the node id is unchanged'
+
+  Step 'Repair refuses a network beyond the rule'
+  $hash = (Get-FileHash "$root\env\box.env" -Algorithm SHA256).Hash
+  $rule = @(Get-NetFirewallRule -DisplayName 'Kuenta - Caddy (LAN tablets)' | Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress }) -join ','
+  $env:KUENTA_SETUP_LAN_CIDR = '0.0.0.0/0'
+  try { $r = Install $ok 'repair-wide' } finally { Remove-Item Env:\KUENTA_SETUP_LAN_CIDR -ErrorAction SilentlyContinue }
+  Assert ($r.code -ne 0) "a network wider than the rule exits non-zero ($($r.code))"
+  Assert (Select-String -Path $r.log -Pattern 'debe ser una red privada' -SimpleMatch -Quiet) 'the log says the network must be private'
+  Assert ((Get-FileHash "$root\env\box.env" -Algorithm SHA256).Hash -eq $hash) 'box.env is unchanged'
+  $ruleAfter = @(Get-NetFirewallRule -DisplayName 'Kuenta - Caddy (LAN tablets)' | Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress }) -join ','
+  Assert ($ruleAfter -eq $rule) "the firewall rule still allows only $rule ($ruleAfter)"
+  Assert ((Get-Service kuentapos-caddy).Status -eq 'Running') 'kuentapos-caddy is still running'
+
   Step 'Uninstall keeps the data'
   $unins = Get-ChildItem $root -Filter 'unins*.exe' | Select-Object -First 1
   Assert ($unins -ne $null) 'an uninstaller was registered'
@@ -585,7 +633,8 @@ try {
   Assert (-not @($uninstallKeys | Where-Object { Test-Path $_ })) 'Kuenta is no longer in the installed apps'
 
   Step 'Fresh install after removing everything'
-  $r = Install $ok 'after-purge' @('/REPLACE')
+  $env:KUENTA_SETUP_LAN_HOST = 'none'
+  try { $r = Install $ok 'after-purge' @('/REPLACE') } finally { Remove-Item Env:\KUENTA_SETUP_LAN_HOST -ErrorAction SilentlyContinue }
   Assert ($r.code -eq 0) "the install after /PURGE exits 0 ($($r.code))"
   Assert ((Get-Content $r.log) -match 'mode fresh') 'it ran as a fresh install'
   Assert ((Enroll-Calls $ok) -eq 3) "the cloud's 409 and the replace were the only new enroll calls ($(Enroll-Calls $ok))"
@@ -599,9 +648,13 @@ try {
   Assert ((EnvLine "$root\env\edge-node.env" 'PRINTER_TRANSPORT') -eq 'PRINTER_TRANSPORT=none') 'without a printer, PRINTER_TRANSPORT=none'
   $st = Print-Status
   Assert ($st -eq 404) "without a printer, the print route is off ($st)"
+  Assert ((BoxEnv 'EDGE_LAN_HOST') -eq '') "a box without a name has an empty EDGE_LAN_HOST ($(BoxEnv 'EDGE_LAN_HOST'))"
+  $url = Get-ShortcutUrl
+  Assert ($url -eq "https://$(BoxEnv 'EDGE_LAN_IP')") "the nameless box's shortcut opens its IP ($url)"
 
 }
 finally {
+  if (Test-Path $hostsBak) { Copy-Item $hostsBak $hostsFile -Force }
   if ($user) { & net.exe user $user.name /delete 2>&1 | Out-Null }
   Remove-Item $canary -Recurse -Force -ErrorAction SilentlyContinue
   if ($decoyTp) { Remove-Item "Cert:\LocalMachine\Root\$decoyTp" -ErrorAction SilentlyContinue }
