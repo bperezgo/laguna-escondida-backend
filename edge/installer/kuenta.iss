@@ -24,6 +24,8 @@ DefaultDirName=C:\kuentapos
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+; Inno 6 hides the welcome page by default; the network option, the PC check and the printer list live on it.
+DisableWelcomePage=no
 UsePreviousAppDir=no
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible

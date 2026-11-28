@@ -362,6 +362,7 @@ try {
   Assert (-not $found) "kuenta.iss starts nothing with a window ($($found -join '; '))"
   Assert (@(Test-HiddenLaunches ($iss + "`n  Sh := CreateOleObject('WScript.Shell');")).Count -eq 1) 'the check catches WScript.Shell'
   Assert (@(Test-HiddenLaunches ($iss + "`n  Exec('a.exe', '', '', SW_SHOW, ewWaitUntilTerminated, RC);")).Count -eq 1) 'the check catches an Exec that is not SW_HIDE'
+  Assert ($iss -match '(?m)^DisableWelcomePage=no\s*$') 'the wizard shows its welcome page (DisableWelcomePage=no)'
   $found = @(Test-BusyGuards $iss)
   Assert (-not $found) "the wizard refuses presses while it waits ($($found -join '; '))"
   Assert (@(Test-BusyGuards ($iss -replace 'if Busy then', 'if False then')).Count -eq 1) 'the check catches a missing busy guard'
