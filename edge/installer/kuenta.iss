@@ -24,6 +24,8 @@ DefaultDirName=C:\kuentapos
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+; Inno 6 hides the welcome page by default; the network option, the PC check and the printer list live on it.
+DisableWelcomePage=no
 UsePreviousAppDir=no
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -37,6 +39,8 @@ UninstallDisplayName=Kuenta
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Room for the network page's three fields, each with its explanation.
+WizardSizePercent=120
 CloseApplications=no
 RestartApplications=no
 #ifdef SignTool
@@ -115,6 +119,9 @@ var
   AddrIp, AddrCidr: TArrayOfString;
   NetIp, NetCidr, NetHost: String;  // the last network check that passed
   NetListed: Boolean;
+  OldIp, OldCidr, OldHostFull, OldHostFirst: String;  // a repair: the box's network in env\box.env
+  NetChanged: Boolean;   // a repair: the checked network differs from box.env
+  HostToWrite: String;   // a repair: EDGE_LAN_HOST for set-box-network.ps1
   ListError: String;
   Purge: Boolean;        // uninstall: also remove the box's data
   BusyPage: TOutputMarqueeProgressWizardPage;
@@ -463,6 +470,35 @@ begin
   if Trim(H) = '' then Result := 'none' else Result := Trim(H);
 end;
 
+procedure ReadBoxEnv;
+var Lines: TArrayOfString; I: Integer; S: String;
+begin
+  OldIp := '';
+  OldCidr := '';
+  OldHostFull := '';
+  if LoadStringsFromFile(Root + '\env\box.env', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+    begin
+      S := Trim(Lines[I]);
+      if Pos('EDGE_LAN_IP=', S) = 1 then OldIp := Trim(Copy(S, 13, Length(S)));
+      if Pos('EDGE_LAN_CIDR=', S) = 1 then OldCidr := Trim(Copy(S, 15, Length(S)));
+      if Pos('EDGE_LAN_HOST=', S) = 1 then OldHostFull := Trim(Copy(S, 15, Length(S)));
+    end;
+  OldHostFirst := OldHostFull;
+  if Pos(',', OldHostFirst) > 0 then OldHostFirst := Copy(OldHostFirst, 1, Pos(',', OldHostFirst) - 1);
+  OldHostFirst := Trim(OldHostFirst);
+end;
+
+// After a check passed on a repair. An unchanged first name keeps a hand-made list's other names.
+procedure SetRepairChange;
+begin
+  NetChanged := (NetIp <> OldIp) or (NetCidr <> OldCidr) or (NetHost <> OldHostFirst);
+  if NetHost = '' then HostToWrite := 'none'
+  else if (NetHost = OldHostFirst) and (OldHostFull <> '') then HostToWrite := OldHostFull
+  else HostToWrite := NetHost;
+  Log('repair network: changed ' + IntToStr(Ord(NetChanged)) + ', ' + NetIp + ' ' + NetCidr + ' ' + HostToWrite);
+end;
+
 procedure ListAddresses;
 var Output, Rest, Line: String; P, N: Integer;
 begin
@@ -654,6 +690,25 @@ begin
   if IpCombo.ItemIndex >= 0 then CidrEdit.Text := AddrCidr[IpCombo.ItemIndex];
 end;
 
+// A repair shows the box's current values. Note is '' unless the PC no longer holds the box's IP.
+procedure PrefillRepairNetwork(var Note: String);
+var I: Integer;
+begin
+  Note := '';
+  HostEdit.Text := OldHostFirst;
+  if GetArrayLength(AddrIp) = 0 then Exit;
+  for I := 0 to GetArrayLength(AddrIp) - 1 do
+    if AddrIp[I] = OldIp then
+    begin
+      IpCombo.ItemIndex := I;
+      CidrEdit.Text := OldCidr;
+      Exit;
+    end;
+  IpCombo.ItemIndex := 0;
+  CidrEdit.Text := AddrCidr[0];
+  Note := 'Este equipo ya no tiene la IP ' + OldIp + '. Se eligió ' + AddrIp[0] + '; revísela antes de continuar.';
+end;
+
 function DoEnroll(const Code, BoxName: String; ReplaceBox: Boolean; var Output: String): Integer;
 var Input, Flag: String;
 begin
@@ -743,8 +798,21 @@ begin
   Result.Width := NetworkPage.SurfaceWidth;
 end;
 
+function AddNetHint(const Caption: String; Above: TControl): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(NetworkPage);
+  Result.Parent := NetworkPage.Surface;
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+  Result.Left := 0;
+  Result.Top := Above.Top + Above.Height + ScaleY(2);
+  Result.Width := NetworkPage.SurfaceWidth;
+  Result.Height := ScaleY(30);
+  Result.Caption := Caption;
+end;
+
 procedure CreateNetworkPage;
-var Lbl, HintText: TNewStaticText;
+var Lbl, HintLbl: TNewStaticText;
 begin
   NetworkPage := CreateCustomPage(wpWelcome, 'Red del local', 'Confirme cómo los equipos del restaurante llegan a la caja');
   Lbl := AddNetLabel('IP de esta caja:', 0);
@@ -755,20 +823,16 @@ begin
   IpCombo.Top := Lbl.Top + Lbl.Height + ScaleY(4);
   IpCombo.Width := NetworkPage.SurfaceWidth;
   IpCombo.OnChange := @IpComboChange;
-  Lbl := AddNetLabel('Red permitida:', IpCombo.Top + IpCombo.Height + ScaleY(12));
+  HintLbl := AddNetHint('La dirección de la caja en el local. Meseros y cocina abren el POS en https://<esta IP>; ' +
+    'el router debe dejarla fija.', IpCombo);
+  Lbl := AddNetLabel('Red permitida:', HintLbl.Top + HintLbl.Height + ScaleY(6));
   CidrEdit := AddNetEdit(Lbl);
-  Lbl := AddNetLabel('Nombre local:', CidrEdit.Top + CidrEdit.Height + ScaleY(12));
+  HintLbl := AddNetHint('Quién puede entrar al POS: los celulares de los meseros y la pantalla de cocina deben estar ' +
+    'en esta red (el mismo Wi-Fi o cable).', CidrEdit);
+  Lbl := AddNetLabel('Nombre local:', HintLbl.Top + HintLbl.Height + ScaleY(6));
   HostEdit := AddNetEdit(Lbl);
-  HintText := TNewStaticText.Create(NetworkPage);
-  HintText.Parent := NetworkPage.Surface;
-  HintText.AutoSize := False;
-  HintText.WordWrap := True;
-  HintText.Left := 0;
-  HintText.Top := HostEdit.Top + HostEdit.Height + ScaleY(12);
-  HintText.Width := NetworkPage.SurfaceWidth;
-  HintText.Height := ScaleY(48);
-  HintText.Caption := 'Deje el nombre vacío para usar solo la IP. El router debe tener este nombre apuntando a la IP elegida, ' +
-    'y esa IP fija para este equipo.';
+  HintLbl := AddNetHint('Un nombre fácil en lugar de la IP, por ejemplo pos.kuenta.lan. El router debe tenerlo apuntando ' +
+    'a la IP. Vacío: solo la IP.', HostEdit);
 end;
 
 function AddPrinterLabel(const Caption: String; Top: Integer): TNewStaticText;
@@ -830,13 +894,21 @@ procedure InitializeWizard;
 begin
   // The label fills the page by default; shrinking it to its text leaves room for the checkbox below.
   WizardForm.WelcomeLabel2.AutoSize := True;
+  // Before the checkbox is placed, so its Top follows the repair text's height.
+  if Mode = 'repair' then
+    WizardForm.WelcomeLabel2.Caption := 'Este equipo ya tiene una caja de Kuenta. Se repetirá la instalación de los programas ' +
+      'y servicios; sus datos se conservan.' + #13#10#13#10 + 'En la siguiente pantalla puede revisar la impresora. Si marca ' +
+      'la opción de abajo, también podrá revisar y cambiar la red de la caja.' + #13#10#13#10 +
+      'Haga clic en Siguiente para continuar.';
   NetworkBox := TNewCheckBox.Create(WizardForm);
   NetworkBox.Parent := WizardForm.WelcomePage;
   NetworkBox.Left := WizardForm.WelcomeLabel2.Left;
   NetworkBox.Top := WizardForm.WelcomeLabel2.Top + WizardForm.WelcomeLabel2.Height + ScaleY(12);
   NetworkBox.Width := WizardForm.WelcomeLabel2.Width;
-  NetworkBox.Caption := 'Configurar la red manualmente (avanzado)';
-  NetworkBox.Visible := Mode = 'fresh';
+  if Mode = 'repair' then
+    NetworkBox.Caption := 'Cambiar la red de la caja (avanzado)'
+  else
+    NetworkBox.Caption := 'Configurar la red manualmente (avanzado)';
   CreateNetworkPage;
   CreatePrinterPage;
   SignInPage := CreateInputQueryPage(PrinterPage.ID, 'Conecte la caja a Kuenta',
@@ -846,20 +918,17 @@ begin
   SignInPage.Add('Nombre de la caja:', False);
   SignInPage.Values[1] := GetComputerNameString;
   BusyPage := CreateOutputMarqueeProgressPage('Un momento', 'Kuenta está trabajando. No cierre esta ventana.');
-  if Mode = 'repair' then
-    WizardForm.WelcomeLabel2.Caption := 'Este equipo ya tiene una caja de Kuenta. Se repetirá la instalación de los programas ' +
-      'y servicios; sus datos y su configuración no cambian.' + #13#10#13#10 + 'Haga clic en Siguiente para continuar.';
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
   if PageID = SignInPage.ID then Result := (Mode <> 'fresh') or (EnrollJson <> '');
-  if PageID = NetworkPage.ID then Result := (Mode <> 'fresh') or not NetworkBox.Checked;
+  if PageID = NetworkPage.ID then Result := not NetworkBox.Checked;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
-var Msg, Cidr, NetMsg: String;
+var Msg, Cidr, NetMsg, Note: String;
 begin
   Result := True;
   // A press that arrives while a script runs must not start a second check or enrollment.
@@ -873,6 +942,7 @@ begin
   if CurPageID = wpWelcome then
   begin
     Msg := '';
+    Note := '';
     // Messages wait until the working page is gone, so they're never hidden behind it.
     try
       if not PreflightDone then
@@ -891,7 +961,17 @@ begin
           Msg := NetMsg;
           Result := False;
         end;
-        if Result and NetworkBox.Checked and not NetListed then
+      end;
+      if Result and NetworkBox.Checked and not NetListed then
+      begin
+        BeginBusy('Revisando la red…');
+        if Mode = 'repair' then
+        begin
+          ReadBoxEnv;
+          ListAddresses;
+          PrefillRepairNetwork(Note);
+        end
+        else
         begin
           ListAddresses;
           if NetHost <> '' then HostEdit.Text := NetHost else HostEdit.Text := DefaultLanHost;
@@ -908,7 +988,9 @@ begin
     if not Result then
       MsgBox(Msg, mbError, MB_OK)
     else if NetworkBox.Checked and (ListError <> '') then
-      MsgBox(ListError, mbError, MB_OK);
+      MsgBox(ListError, mbError, MB_OK)
+    else if Note <> '' then
+      MsgBox(Note, mbInformation, MB_OK);
   end
   else if CurPageID = NetworkPage.ID then
   begin
@@ -929,6 +1011,7 @@ begin
       finally
         EndBusy;
       end;
+      if (Msg = '') and (Mode = 'repair') then SetRepairChange;
     end;
     if Msg <> '' then
     begin
@@ -1010,10 +1093,43 @@ begin
   end;
 end;
 
+// A silent repair changes the network only when a KUENTA_SETUP_LAN_* variable is set; '' when it may go on.
+function CheckSilentRepairNetwork: String;
+var Ip, Cidr, Host, Msg: String;
+begin
+  Result := '';
+  NetChanged := False;
+  Ip := GetEnv('KUENTA_SETUP_LAN_IP');
+  Cidr := GetEnv('KUENTA_SETUP_LAN_CIDR');
+  Host := GetEnv('KUENTA_SETUP_LAN_HOST');
+  if (Ip = '') and (Cidr = '') and (Host = '') then Exit;
+  ReadBoxEnv;
+  if Ip = '' then Ip := OldIp;
+  if Cidr = '' then Cidr := OldCidr;
+  if Host = '' then Host := OldHostFirst;
+  // A blank would be dropped from the command line, and lan-config.ps1 would detect a new value.
+  if Ip = '' then Result := ExitMessage(37) + ' env\box.env no tiene EDGE_LAN_IP; pase KUENTA_SETUP_LAN_IP.'
+  else if Cidr = '' then Result := ExitMessage(37) + ' env\box.env no tiene EDGE_LAN_CIDR; pase KUENTA_SETUP_LAN_CIDR.'
+  else
+  begin
+    Msg := NetCharsMessage(Ip, Cidr, Host);
+    if Msg = '' then CheckNetwork(Ip, Cidr, HostOrNone(Host), Msg);
+    if Msg <> '' then Result := ExitMessage(37) + ' ' + Msg;
+  end;
+  if Result <> '' then
+  begin
+    Log('network check failed: ' + Result);
+    Exit;
+  end;
+  SetRepairChange;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Msg, EnrollCode, BoxName: String; RC: Integer;
 begin
   Result := '';
+  // A change made on the network page and then unticked on the welcome page is not applied.
+  if not WizardSilent then NetChanged := NetChanged and NetworkBox.Checked;
   if WizardSilent then
   begin
     if DoPreflight(Msg) <> 0 then
@@ -1025,6 +1141,12 @@ begin
     begin
       Result := Msg;
       Exit;
+    end;
+    // Before the services stop, so a refused value leaves the box running as it was.
+    if Mode = 'repair' then
+    begin
+      Result := CheckSilentRepairNetwork;
+      if Result <> '' then Exit;
     end;
     if Mode = 'fresh' then
     begin
@@ -1097,6 +1219,18 @@ begin
       Log('write-box-config failed: ' + ExitMessage(Code) + ' ' + Trim(Output));
       FailCode := Code;
       RaiseException(ExitMessage(Code));
+    end;
+  end;
+  if (Mode = 'repair') and NetChanged then
+  begin
+    WizardForm.StatusLabel.Caption := 'Cambiando la red de la caja...';
+    Code := RunPS(Root + '\scripts\set-box-network.ps1', '-LanIp "' + NetIp + '" -LanCidr "' + NetCidr + '" -LanHost "' +
+      HostToWrite + '"', '', Output, False);
+    if Code <> 0 then
+    begin
+      Log('set-box-network failed: ' + Trim(Output));
+      FailCode := 37;
+      RaiseException(ExitMessage(37));
     end;
   end;
   if ((Mode = 'fresh') and (PrinterName <> '')) or

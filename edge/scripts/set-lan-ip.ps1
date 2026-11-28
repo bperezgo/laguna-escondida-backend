@@ -230,7 +230,11 @@ if ($sanOk) {
                  "cached the old environment block. REBOOT the box, then re-run this script.")
 }
 
+& (Join-Path $PSScriptRoot 'create-shortcut.ps1') -Root $Root
+
+$nameNote = ''
+if ($firstHost -ne 'none') { $nameNote = "  (or https://$firstHost)" }
 Write-Host ""
-Write-Host "Done. Tablets now use:  https://$IP"
+Write-Host "Done. Tablets now use:  https://$IP$nameNote"
 Write-Host "The internal CA root is unchanged, so already-provisioned tablets need no re-trust."
 Write-Host "To stop this recurring: add a DHCP reservation on the router (this box's MAC -> $IP)."
