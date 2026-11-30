@@ -58,18 +58,26 @@ test("a plate with a choice and a note", () => {
   const [detail] = orderDetailLines(
     order([
       line("l1", {
+        created_at: "2026-11-30T01:20:00Z",
         created_by_name: "Pedro",
         notes: " sin cebolla ",
         choices: [{ slot_id: "s1", slot_name: "Acompañante", choice_id: "c1", choice_name: "Papas" }],
       }),
     ]),
   );
+  assert.match(detail.time ?? "", /^08:20\sp\.\s?m\.$/);
   assert.equal(detail.addedBy, "Pedro");
+  assert.equal(detail.quantity, 1);
+  assert.equal(detail.productName, "Carnada");
   assert.equal(detail.notes, "sin cebolla");
   assert.deepEqual(detail.choices, ["Acompañante: Papas"]);
 });
 
 test("a line with no creator name", () => {
-  const [detail] = orderDetailLines(order([line("l1", { created_by_name: "" })]));
+  const [detail] = orderDetailLines(
+    order([line("l1", { created_at: "2026-11-30T00:42:00Z", created_by_name: "" })]),
+  );
   assert.equal(detail.addedBy, null);
+  assert.match(detail.time ?? "", /^07:42\sp\.\s?m\.$/);
+  assert.equal(detail.productName, "Carnada");
 });

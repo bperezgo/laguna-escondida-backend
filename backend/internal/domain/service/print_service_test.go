@@ -266,6 +266,7 @@ func TestPrintTicket_GroupingKeepsTotals(t *testing.T) {
 	assert.True(t, captured.Subtotal.Equal(decimal.NewFromInt(8000*3+5000)), "subtotal")
 	assert.True(t, captured.VAT.Equal(decimal.NewFromInt(1520*3+950)), "vat")
 	assert.True(t, captured.ICO.Equal(decimal.NewFromInt(100)), "ico")
+	assert.True(t, captured.Total.Equal(decimal.NewFromInt(9520*3+6050)), "total")
 }
 
 func TestPrintTicket_OmitsNotes(t *testing.T) {
