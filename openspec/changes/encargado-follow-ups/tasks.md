@@ -81,5 +81,5 @@ This change rewrites or deletes existing tests where the behaviour they pin chan
 
 ## 6. Security review
 
-- [ ] 6.1 In a fresh session that didn't write the code, run the security-audit skill in guidance mode over `git diff main...HEAD` against design.md's Security section: the `X-Contact-Id` header handling, the new endpoint's permission and org scoping, the removed tools, routes, permissions and settings key, and the signed bodies. Fix confirmed findings in this change, and record the needs-validation item in design.md. Verify: each finding is fixed or recorded.
+- [x] 6.1 In a fresh session that didn't write the code, run the security-audit skill in guidance mode over `git diff main...HEAD` against design.md's Security section: the `X-Contact-Id` header handling, the new endpoint's permission and org scoping, the removed tools, routes, permissions and settings key, and the signed bodies. Fix confirmed findings in this change, and record the needs-validation item in design.md. Verify: each finding is fixed or recorded.
 - [x] 6.2 From `backend/`: `make lint`, `go build ./...`, `go test ./...`, `make test-acceptance`. From `frontend/`: `pnpm exec tsc --noEmit`, `pnpm test`, `pnpm lint`. Verify: all exit 0.
