@@ -126,9 +126,6 @@ func Render(ticket *dto.Ticket, opts Options) ([]byte, error) {
 		w.wrapped(item.Name)
 		qty := fmt.Sprintf("%d x %s", item.Quantity, formatCOP(item.UnitPrice))
 		w.line(padLR(qty, formatCOP(item.LineTotal), w.width))
-		if item.Notes != "" {
-			w.wrapped("* " + item.Notes)
-		}
 		w.raw(lfByte)
 	}
 

@@ -32,7 +32,6 @@ func sampleTicket() *dto.Ticket {
 				Quantity:  2,
 				UnitPrice: decimal.NewFromInt(18000),
 				LineTotal: decimal.NewFromInt(36000),
-				Notes:     "sin azúcar",
 			},
 			{
 				Name:      "Mojito de maracuyá grande para compartir",

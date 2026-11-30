@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calculateReceiptTotals } from "./receipt.ts";
+import { calculateReceiptTotals, groupBillProducts } from "./receipt.ts";
 import type { OpenBillWithProducts } from "@/types/order";
 
 function order(deliveryFee?: string): OpenBillWithProducts {
@@ -31,4 +31,27 @@ test("an order without a fee totals its lines", () => {
   const totals = calculateReceiptTotals(order());
   assert.equal(totals.deliveryFee, 0);
   assert.equal(Math.round(totals.total * 100) / 100, 32000);
+});
+
+function orderWithLines(lines: Array<[string, number]>): OpenBillWithProducts {
+  return {
+    id: "o2",
+    products: lines.map(([id, quantity]) => ({ quantity, product: { id } })),
+  } as unknown as OpenBillWithProducts;
+}
+
+test("the same plate ordered twice", () => {
+  const grouped = groupBillProducts(orderWithLines([["p1", 1], ["p1", 1]]));
+  assert.deepEqual(
+    grouped.map((g) => [g.product.id, g.totalQuantity]),
+    [["p1", 2]],
+  );
+});
+
+test("different products keep first-appearance order", () => {
+  const grouped = groupBillProducts(orderWithLines([["p1", 2], ["p2", 1], ["p1", 1]]));
+  assert.deepEqual(
+    grouped.map((g) => [g.product.id, g.totalQuantity]),
+    [["p1", 3], ["p2", 1]],
+  );
 });

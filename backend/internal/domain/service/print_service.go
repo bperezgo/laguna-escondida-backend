@@ -70,6 +70,7 @@ func (s *PrintService) PrintTicket(ctx context.Context, req *dto.PrintTicketRequ
 // subtotal/VAT/ICO breakdown is derived from each product's tax amounts.
 func (s *PrintService) buildTicket(bill *dto.OpenBillWithProducts) *dto.Ticket {
 	items := make([]dto.TicketItem, 0, len(bill.Products))
+	itemIndexByProduct := make(map[string]int, len(bill.Products))
 	subtotal := decimal.Zero
 	vat := decimal.Zero
 	ico := decimal.Zero
@@ -82,17 +83,19 @@ func (s *PrintService) buildTicket(bill *dto.OpenBillWithProducts) *dto.Ticket {
 		vat = vat.Add(product.VATAmount.Mul(quantity))
 		ico = ico.Add(product.ICOAmount.Mul(quantity))
 
-		notes := ""
-		if detail.Notes != nil {
-			notes = *detail.Notes
+		// Grouped like the browser cuenta: one row per product, first-appearance order.
+		if i, ok := itemIndexByProduct[product.ID]; ok {
+			items[i].Quantity += detail.Quantity
+			items[i].LineTotal = items[i].UnitPrice.Mul(decimal.NewFromInt(int64(items[i].Quantity)))
+			continue
 		}
 
+		itemIndexByProduct[product.ID] = len(items)
 		items = append(items, dto.TicketItem{
 			Name:      product.Name,
 			Quantity:  detail.Quantity,
 			UnitPrice: product.TotalPriceWithTaxes,
 			LineTotal: product.TotalPriceWithTaxes.Mul(quantity),
-			Notes:     notes,
 		})
 	}
 

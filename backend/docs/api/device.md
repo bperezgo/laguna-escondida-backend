@@ -26,6 +26,13 @@ Renders the ticket for the given open bill and prints it. The client sends only
 the bill id and an optional copy count — never layout or computed totals, which
 the backend owns.
 
+**What the ticket shows:** one row per product, whatever the number of order
+lines for it. A row's quantity is the sum of those lines' quantities and its
+total is the unit price times that sum. Rows appear in the order each product
+first appears in the order (the browser cuenta groups the same way). Line notes
+and plate choices are not printed. The subtotal, IVA, ICO and total are computed
+from the individual lines, so grouping doesn't change them.
+
 **Auth:** JWT (same as order endpoints); requires the `orders:read` permission.
 
 ### Request Body

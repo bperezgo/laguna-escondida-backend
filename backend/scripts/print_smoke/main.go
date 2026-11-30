@@ -57,7 +57,7 @@ func main() {
 		IssuedAt:           time.Now(),
 		Items: []dto.TicketItem{
 			{Name: "Limonada de coco", Quantity: 2, UnitPrice: dec("12000"), LineTotal: dec("24000")},
-			{Name: "Bandeja paisa", Quantity: 1, UnitPrice: dec("38000"), LineTotal: dec("38000"), Notes: "sin chicharrón"},
+			{Name: "Bandeja paisa", Quantity: 1, UnitPrice: dec("38000"), LineTotal: dec("38000")},
 			{Name: "Aborrajado", Quantity: 3, UnitPrice: dec("9000"), LineTotal: dec("27000")},
 		},
 		Subtotal: dec("89000"),
