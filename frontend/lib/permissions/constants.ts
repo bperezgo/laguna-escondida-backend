@@ -113,9 +113,6 @@ export const PERMISSIONS = {
   NOTIFICATION_CHANNELS_READ: "notification-channels:read",
   NOTIFICATION_CHANNELS_MANAGE: "notification-channels:manage",
 
-  // Guest feedback (cloud only)
-  FEEDBACK_READ: "feedback:read",
-
   // Edge appliance
   EDGE_UPDATE: "edge:update",
   // Box enrollment (cloud only, admin only)

@@ -28,7 +28,7 @@ const COOK = only("orders:read", "orders:complete-product", "products:read", "co
 const MANAGER = (p: string) => p !== "financial:read" && p !== "edge:enroll" && p !== "integrations:read";
 const ACCOUNTANT = only("invoices:read", "suppliers:read", "purchase-entries:read", "expenses:read", "ordering:read");
 
-test("a full-plan admin gets Inicio and the six groups in order", () => {
+test("a full-plan admin gets Inicio and the five groups in order", () => {
   const nav = cloudNavigation(cloud());
   assert.equal(nav.home?.href, "/home");
   assert.deepEqual(
@@ -38,19 +38,17 @@ test("a full-plan admin gets Inicio and the six groups in order", () => {
       ["Menú", ["/products"]],
       ["Inventario", ["/stock", "/suppliers", "/purchase-entries"]],
       ["Finanzas", ["/financial", "/close", "/expenses", "/invoices", "/support-documents"]],
-      ["Clientes", ["/feedback"]],
       ["Ajustes", ["/users", "/ajustes/integraciones", "/ajustes/notificaciones", "/ajustes/instalar-caja", "/ajustes/suscripcion"]],
     ]
   );
 });
 
-test("a starter admin gets no customer channels, no e-invoicing and no Clientes group", () => {
+test("a starter admin gets no customer channels, and no e-invoicing", () => {
   const nav = cloudNavigation(cloud({ plan: "starter" }));
   const shown = hrefs(cloudEntries(nav));
-  for (const href of ["/deliveries", "/reservations", "/feedback", "/invoices", "/support-documents"]) {
+  for (const href of ["/deliveries", "/reservations", "/invoices", "/support-documents"]) {
     assert.ok(!shown.includes(href), href);
   }
-  assert.ok(!nav.groups.some((g) => g.id === "clientes"));
   assert.deepEqual(hrefs(nav.groups.at(-1)!.entries), ["/users", "/ajustes/instalar-caja", "/ajustes/suscripcion"]);
 });
 

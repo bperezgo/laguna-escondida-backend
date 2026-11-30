@@ -20,11 +20,10 @@ const (
 type ContactService struct {
 	contacts     ports.ContactRepository
 	reservations ports.ReservationRepository
-	feedback     ports.FeedbackRepository
 }
 
-func NewContactService(contacts ports.ContactRepository, reservations ports.ReservationRepository, feedback ports.FeedbackRepository) *ContactService {
-	return &ContactService{contacts: contacts, reservations: reservations, feedback: feedback}
+func NewContactService(contacts ports.ContactRepository, reservations ports.ReservationRepository) *ContactService {
+	return &ContactService{contacts: contacts, reservations: reservations}
 }
 
 // Touch creates the phone's contact or brings it up to date. Run it inside the caller's unit of
@@ -73,7 +72,7 @@ func (s *ContactService) List(ctx context.Context, filter dto.ContactListFilter)
 	return &dto.ContactListResponse{Contacts: contacts, Total: total, Limit: filter.Limit, Offset: filter.Offset}, nil
 }
 
-// Get returns the contact with its reservations and feedback, newest first.
+// Get returns the contact with its reservations, newest first.
 func (s *ContactService) Get(ctx context.Context, id string) (*dto.ContactDetail, error) {
 	found, err := s.contacts.FindByID(ctx, id)
 	if err != nil {
@@ -86,15 +85,8 @@ func (s *ContactService) Get(ctx context.Context, id string) (*dto.ContactDetail
 	for i, j := 0, len(reservations)-1; i < j; i, j = i+1, j-1 {
 		reservations[i], reservations[j] = reservations[j], reservations[i]
 	}
-	feedback, err := s.feedback.List(ctx, dto.FeedbackListFilter{ContactID: id})
-	if err != nil {
-		return nil, fmt.Errorf("%w: list contact feedback: %w", domainError.ErrFeedbackOperation, err)
-	}
 	if reservations == nil {
 		reservations = []*dto.Reservation{}
 	}
-	if feedback == nil {
-		feedback = []*dto.Feedback{}
-	}
-	return &dto.ContactDetail{Contact: *found, Reservations: reservations, Feedback: feedback}, nil
+	return &dto.ContactDetail{Contact: *found, Reservations: reservations}, nil
 }

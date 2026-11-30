@@ -6,7 +6,6 @@ const gated = [
   "/invoices",
   "/support-documents",
   "/reservations",
-  "/feedback",
   "/deliveries",
   "/delivery-zones",
   "/my-deliveries",

@@ -140,17 +140,6 @@ func TestReservations_TheGuestCancelsOnlyTheirOwn(t *testing.T) {
 	assert.Equal(t, dto.ReservationStatusRequested, theirsNow.Status, "unchanged")
 }
 
-// seedFeedback marks reservationID visited and stores a request and an answer recorded at recordedAt.
-func seedFeedback(t *testing.T, orgID, reservationID, contactID string, rating int, recordedAt time.Time) {
-	t.Helper()
-	requestID := uuid.NewString()
-	require.NoError(t, cloudDB.Exec(`UPDATE reservations SET status = 'visited', visited_at = ? WHERE id = ?`, recordedAt, reservationID).Error)
-	require.NoError(t, cloudDB.Exec(`INSERT INTO feedback_requests (id, organization_id, reservation_id, contact_id, requested_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, requestID, orgID, reservationID, contactID, recordedAt, recordedAt.Add(7*24*time.Hour)).Error)
-	require.NoError(t, cloudDB.Exec(`INSERT INTO feedback (id, organization_id, feedback_request_id, rating, comment, needs_attention, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 'comentario', ?, ?, ?)`, uuid.NewString(), orgID, requestID, rating, rating <= 3, recordedAt, recordedAt).Error)
-}
-
 func TestContacts_ARegularsHistory(t *testing.T) {
 	c := newCloud(t)
 	r := c.newRestaurant()
@@ -158,8 +147,6 @@ func TestContacts_ARegularsHistory(t *testing.T) {
 	second := c.staffReservation(r, "3005551234", "Ana María", at(localDay(t, 3), 20, 0))
 	third := c.staffReservation(r, "3005551234", "Ana María", at(localDay(t, 5), 20, 0))
 	require.Equal(t, first.ContactID, second.ContactID, "one contact per phone")
-	seedFeedback(t, r.orgID, first.ID, first.ContactID, 5, time.Now().Add(-2*time.Hour))
-	seedFeedback(t, r.orgID, second.ID, first.ContactID, 2, time.Now().Add(-time.Hour))
 
 	resp := c.withKey(r.managerKey, http.MethodGet, "/api/contacts/"+first.ContactID, nil)
 
@@ -173,8 +160,7 @@ func TestContacts_ARegularsHistory(t *testing.T) {
 	require.Len(t, detail.Reservations, 3)
 	assert.Equal(t, []string{third.ID, second.ID, first.ID},
 		[]string{detail.Reservations[0].ID, detail.Reservations[1].ID, detail.Reservations[2].ID}, "newest first")
-	require.Len(t, detail.Feedback, 2)
-	assert.Equal(t, 2, detail.Feedback[0].Rating)
+	assert.NotContains(t, string(resp.body), "feedback")
 
 	search := c.withKey(r.managerKey, http.MethodGet, "/api/contacts?search=maría", nil)
 	var list dto.ContactListResponse
@@ -203,63 +189,6 @@ func TestContacts_OrganizationBCannotReadOrganizationAs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)
 	assert.Equal(t, inB.ContactID, page[0].ID)
-}
-
-func TestFeedback_ThisWeeksUnhappyGuests(t *testing.T) {
-	c := newCloud(t)
-	r := c.newRestaurant()
-	reservations := make([]dto.Reservation, 3)
-	for i := range reservations {
-		reservations[i] = c.staffReservation(r, "300555123"+string(rune('0'+i)), "Guest", at(localDay(t, 1), 19+i, 0))
-	}
-	seedFeedback(t, r.orgID, reservations[0].ID, reservations[0].ContactID, 2, time.Now().Add(-time.Minute))
-	seedFeedback(t, r.orgID, reservations[1].ID, reservations[1].ContactID, 5, time.Now().Add(-time.Minute))
-	seedFeedback(t, r.orgID, reservations[2].ID, reservations[2].ContactID, 1, time.Now().AddDate(0, 0, -8))
-
-	resp := c.withKey(r.managerKey, http.MethodGet, "/api/feedback?needs_attention=true", nil)
-
-	require.Equal(t, http.StatusOK, resp.status, string(resp.body))
-	var list dto.FeedbackListResponse
-	resp.decode(t, &list)
-	require.Len(t, list.Feedback, 1, "only this week's 1–3 ratings")
-	assert.Equal(t, 2, list.Feedback[0].Rating)
-	assert.Equal(t, reservations[0].ID, list.Feedback[0].Reservation.ID)
-	assert.Equal(t, reservations[0].ContactPhone, list.Feedback[0].ContactPhone)
-	assert.Equal(t, http.StatusForbidden, c.withKey(r.agentKey, http.MethodGet, "/api/feedback", nil).status)
-}
-
-func TestFeedback_TheGuestAnswersAndAddsACommentLater(t *testing.T) {
-	c := newCloud(t)
-	r := c.newRestaurant()
-	visit := c.agentReservation(r, "573005551234", "Ana", at(localDay(t, 1), 20, 0))
-	requestID := uuid.NewString()
-	require.NoError(t, cloudDB.Exec(`INSERT INTO feedback_requests (id, organization_id, reservation_id, contact_id, requested_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, requestID, r.orgID, visit.ID, visit.ContactID, time.Now(), time.Now().Add(7*24*time.Hour)).Error)
-	patch := c.withKey(r.managerKey, http.MethodPatch, "/api/organization/settings",
-		map[string]any{"feedback": map[string]any{"review_link_enabled": true, "review_url": "https://g.page/r/abc/review"}})
-	require.Equal(t, http.StatusOK, patch.status, string(patch.body))
-
-	first := c.withKey(r.agentKey, http.MethodPost, "/api/feedback", map[string]any{"customer_phone": guestPhone, "rating": 5})
-	require.Equal(t, http.StatusOK, first.status, string(first.body))
-	second := c.withKey(r.agentKey, http.MethodPost, "/api/feedback", map[string]any{"customer_phone": guestPhone, "rating": 2, "comment": "La música muy alta"})
-	require.Equal(t, http.StatusOK, second.status, string(second.body))
-
-	var answer dto.RecordFeedbackResponse
-	second.decode(t, &answer)
-	assert.True(t, answer.Escalate)
-	require.NotNil(t, answer.ReviewURL, "every rating gets the link while it is on")
-	assert.Equal(t, "https://g.page/r/abc/review", *answer.ReviewURL)
-	var stored []struct {
-		Rating  int
-		Comment string
-	}
-	require.NoError(t, cloudDB.Raw(`SELECT rating, comment FROM feedback WHERE feedback_request_id = ?`, requestID).Scan(&stored).Error)
-	require.Len(t, stored, 1, "the second answer replaced the first")
-	assert.Equal(t, 2, stored[0].Rating)
-	assert.Equal(t, "La música muy alta", stored[0].Comment)
-
-	nothing := c.withKey(r.agentKey, http.MethodPost, "/api/feedback", map[string]any{"customer_phone": "573119998877", "rating": 5})
-	assert.Equal(t, http.StatusNotFound, nothing.status)
 }
 
 func TestOrders_AnAgentOrderKeepsItsOrigin(t *testing.T) {

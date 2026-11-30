@@ -13,17 +13,20 @@ type Attribution struct {
 
 // Origin is where an agent reservation or order came from; every field is optional.
 type Origin struct {
-	ChannelID      *string      `json:"channel_id,omitempty"`
-	ConversationID *string      `json:"conversation_id,omitempty"`
-	Attribution    *Attribution `json:"attribution,omitempty"`
+	ChannelID      *string `json:"channel_id,omitempty"`
+	ConversationID *string `json:"conversation_id,omitempty"`
+	// MarketingContactID is Encargado's contact, not the POS contact.
+	MarketingContactID *string      `json:"marketing_contact_id,omitempty"`
+	Attribution        *Attribution `json:"attribution,omitempty"`
 }
 
 // OriginRequest is what create endpoints accept. ClickedAt stays a string so a garbled value
 // can be dropped instead of failing the whole body; unknown keys such as ctwa_clid are ignored.
 type OriginRequest struct {
-	ChannelID      *string             `json:"channel_id,omitempty"`
-	ConversationID *string             `json:"conversation_id,omitempty"`
-	Attribution    *AttributionRequest `json:"attribution,omitempty"`
+	ChannelID          *string             `json:"channel_id,omitempty"`
+	ConversationID     *string             `json:"conversation_id,omitempty"`
+	MarketingContactID *string             `json:"marketing_contact_id,omitempty"`
+	Attribution        *AttributionRequest `json:"attribution,omitempty"`
 }
 
 type AttributionRequest struct {
@@ -57,7 +60,6 @@ type ContactTouch struct {
 type ContactDetail struct {
 	Contact
 	Reservations []*Reservation `json:"reservations"`
-	Feedback     []*Feedback    `json:"feedback"`
 }
 
 // ContactListFilter: Search matches the phone or the name; zero Limit means the default page.

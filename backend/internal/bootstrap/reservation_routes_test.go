@@ -26,10 +26,9 @@ func reservationRoutes() []struct{ method, path string } {
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/decline"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/cancel"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/no-show"},
+		{http.MethodPost, "/api/reservations/" + testReservationID + "/visited"},
 		{http.MethodGet, "/api/contacts"},
 		{http.MethodGet, "/api/contacts/" + testReservationID},
-		{http.MethodGet, "/api/feedback"},
-		{http.MethodPost, "/api/feedback"},
 	}
 }
 
@@ -81,10 +80,9 @@ func TestReservationRoutes_TheAgentCannotDoStaffWork(t *testing.T) {
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/confirm", "{}"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/decline", "{}"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/no-show", "{}"},
-		{http.MethodGet, "/api/feedback", ""},
+		{http.MethodPost, "/api/reservations/" + testReservationID + "/visited", "{}"},
 		// A confirmed booking is staff's to enter.
 		{http.MethodPost, "/api/reservations", `{"source":"phone","name":"Ana","party_size":2,"starts_at":"2030-01-01T20:00:00-05:00","customer_phone":"+573005551234"}`},
-		{http.MethodPatch, "/api/organization/settings", `{"feedback":{"review_link_enabled":true}}`},
 	}
 	for _, tc := range cases {
 		assert.Equal(t, http.StatusForbidden, serve(t, config.ModeCloud, jwtService, agent, tc.method, tc.path, tc.body), "%s %s", tc.method, tc.path)

@@ -16,22 +16,18 @@ import (
 // marketingDeliveryInterval is how often due events are looked for; the first retry waits 10s.
 const marketingDeliveryInterval = 5 * time.Second
 
-// CRMJobs are the cloud's reservation jobs; Delivery is nil while marketing events are off.
+// CRMJobs are the cloud's CRM jobs; Delivery is nil while marketing events are off.
 type CRMJobs struct {
-	Reservations *service.ReservationService
-	Feedback     *service.FeedbackService
-	Delivery     *service.MarketingEventDeliveryService
+	Delivery *service.MarketingEventDeliveryService
 }
 
-// CRMScheduler marks visits, asks for feedback and sends marketing events, once per organization.
+// CRMScheduler sends marketing events, once per organization.
 type CRMScheduler struct {
 	scheduler     gocron.Scheduler
 	runner        *service.OrganizationRunner
 	organizations ports.OrganizationRepository
 	secrets       ports.MarketingEventSecrets
 	jobs          CRMJobs
-	visitedCron   string
-	feedbackCron  string
 	logger        *slog.Logger
 }
 
@@ -40,7 +36,6 @@ func NewCRMScheduler(
 	organizations ports.OrganizationRepository,
 	secrets ports.MarketingEventSecrets,
 	jobs CRMJobs,
-	visitedCron, feedbackCron string,
 	logger *slog.Logger,
 ) (*CRMScheduler, error) {
 	scheduler, err := gocron.NewScheduler()
@@ -49,7 +44,7 @@ func NewCRMScheduler(
 	}
 	return &CRMScheduler{
 		scheduler: scheduler, runner: runner, organizations: organizations, secrets: secrets, jobs: jobs,
-		visitedCron: visitedCron, feedbackCron: feedbackCron, logger: logger,
+		logger: logger,
 	}, nil
 }
 
@@ -70,20 +65,6 @@ func (s *CRMScheduler) Stop() error {
 }
 
 func (s *CRMScheduler) registerJobs() error {
-	if _, err := s.scheduler.NewJob(gocron.CronJob(s.visitedCron, false), gocron.NewTask(s.markVisitedJob),
-		gocron.WithSingletonMode(gocron.LimitModeReschedule)); err != nil {
-		s.logger.Error("Failed to register markReservationsVisited cron job", slog.Any("error", err))
-		return err
-	}
-	s.logger.Info("Registered cron job: markReservationsVisited", slog.String("cron", s.visitedCron))
-
-	if _, err := s.scheduler.NewJob(gocron.CronJob(s.feedbackCron, false), gocron.NewTask(s.requestFeedbackJob),
-		gocron.WithSingletonMode(gocron.LimitModeReschedule)); err != nil {
-		s.logger.Error("Failed to register requestFeedback cron job", slog.Any("error", err))
-		return err
-	}
-	s.logger.Info("Registered cron job: requestFeedback", slog.String("cron", s.feedbackCron))
-
 	if s.jobs.Delivery == nil {
 		s.logger.Info("Marketing events disabled: set MARKETING_APP_EVENTS_URL to send them to marketing-app")
 		return nil
@@ -122,28 +103,6 @@ func (s *CRMScheduler) warnOrganizationsWithoutSecret(ctx context.Context) {
 				slog.String("organization_id", org.ID), slog.String("slug", org.Slug))
 		}
 	}
-}
-
-func (s *CRMScheduler) markVisitedJob() {
-	s.forEachOrganization("markReservationsVisited", func(ctx context.Context) error {
-		marked, err := s.jobs.Reservations.MarkVisited(ctx)
-		if marked > 0 {
-			orgID, _ := tenant.OrgFrom(ctx)
-			s.logger.InfoContext(ctx, "Reservations marked visited", slog.String("organization_id", orgID), slog.Int("count", marked))
-		}
-		return err
-	})
-}
-
-func (s *CRMScheduler) requestFeedbackJob() {
-	s.forEachOrganization("requestFeedback", func(ctx context.Context) error {
-		requested, err := s.jobs.Feedback.RequestDue(ctx)
-		if requested > 0 {
-			orgID, _ := tenant.OrgFrom(ctx)
-			s.logger.InfoContext(ctx, "Feedback requested", slog.String("organization_id", orgID), slog.Int("count", requested))
-		}
-		return err
-	})
 }
 
 func (s *CRMScheduler) deliverMarketingEventsJob() {

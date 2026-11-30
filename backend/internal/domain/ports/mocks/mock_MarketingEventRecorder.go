@@ -73,54 +73,6 @@ func (_c *MockMarketingEventRecorder_RecordDelivery_Call) RunAndReturn(run func(
 	return _c
 }
 
-// RecordFeedbackRequested provides a mock function with given fields: ctx, request, reservation
-func (_m *MockMarketingEventRecorder) RecordFeedbackRequested(ctx context.Context, request *dto.FeedbackRequest, reservation *dto.Reservation) error {
-	ret := _m.Called(ctx, request, reservation)
-
-	if len(ret) == 0 {
-		panic("no return value specified for RecordFeedbackRequested")
-	}
-
-	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, *dto.FeedbackRequest, *dto.Reservation) error); ok {
-		r0 = rf(ctx, request, reservation)
-	} else {
-		r0 = ret.Error(0)
-	}
-
-	return r0
-}
-
-// MockMarketingEventRecorder_RecordFeedbackRequested_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RecordFeedbackRequested'
-type MockMarketingEventRecorder_RecordFeedbackRequested_Call struct {
-	*mock.Call
-}
-
-// RecordFeedbackRequested is a helper method to define mock.On call
-//   - ctx context.Context
-//   - request *dto.FeedbackRequest
-//   - reservation *dto.Reservation
-func (_e *MockMarketingEventRecorder_Expecter) RecordFeedbackRequested(ctx interface{}, request interface{}, reservation interface{}) *MockMarketingEventRecorder_RecordFeedbackRequested_Call {
-	return &MockMarketingEventRecorder_RecordFeedbackRequested_Call{Call: _e.mock.On("RecordFeedbackRequested", ctx, request, reservation)}
-}
-
-func (_c *MockMarketingEventRecorder_RecordFeedbackRequested_Call) Run(run func(ctx context.Context, request *dto.FeedbackRequest, reservation *dto.Reservation)) *MockMarketingEventRecorder_RecordFeedbackRequested_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(*dto.FeedbackRequest), args[2].(*dto.Reservation))
-	})
-	return _c
-}
-
-func (_c *MockMarketingEventRecorder_RecordFeedbackRequested_Call) Return(_a0 error) *MockMarketingEventRecorder_RecordFeedbackRequested_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *MockMarketingEventRecorder_RecordFeedbackRequested_Call) RunAndReturn(run func(context.Context, *dto.FeedbackRequest, *dto.Reservation) error) *MockMarketingEventRecorder_RecordFeedbackRequested_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // RecordOrder provides a mock function with given fields: ctx, eventType, subject
 func (_m *MockMarketingEventRecorder) RecordOrder(ctx context.Context, eventType dto.MarketingEventType, subject dto.MarketingOrderSubject) error {
 	ret := _m.Called(ctx, eventType, subject)

@@ -10,10 +10,7 @@ var (
 	ErrContactAlreadyExists      = errors.New("a contact with this phone already exists")
 	ErrReservationNotFound       = errors.New("reservation not found")
 	ErrReservationTransition     = errors.New("the reservation cannot move to that status")
-	ErrNoVisitAwaitingFeedback   = errors.New("no visit awaiting feedback")
-	ErrFeedbackRequestExists     = errors.New("feedback was already requested for this reservation")
 	ErrReservationOperation      = errors.New("reservation operation failed")
-	ErrFeedbackOperation         = errors.New("feedback operation failed")
 	ErrMarketingEventRecordError = errors.New("marketing event could not be recorded")
 )
 

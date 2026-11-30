@@ -57,10 +57,9 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 	db := infra.DB
 	contactRepo := repository.NewContactRepository(db)
 	reservationRepo := repository.NewReservationRepository(db)
-	feedbackRepo := repository.NewFeedbackRepository(db)
 	marketingOutbox := repository.NewMarketingEventOutboxRepository(db)
 	cloudOrganizations := repository.NewOrganizationRepository(db)
-	contactService := service.NewContactService(contactRepo, reservationRepo, feedbackRepo)
+	contactService := service.NewContactService(contactRepo, reservationRepo)
 
 	// Integrations hold each organization's provider credentials; without the key none is saved or read.
 	var integrationCipher ports.SecretCipher
@@ -218,10 +217,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		reservationRepo, contactService, c.unitOfWork, c.orgSettingsRepo, marketingEvents, reservationHub, cfg.PhoneHomeRegion, logger, nil,
 		service.WithReservationEventPublisher(domainEvents),
 	)
-	feedbackService := service.NewFeedbackService(
-		feedbackRepo, reservationRepo, c.unitOfWork, c.orgSettingsRepo, marketingEvents, cfg.PhoneHomeRegion, nil,
-	)
-	crmJobs := cron.CRMJobs{Reservations: reservationService, Feedback: feedbackService}
+	crmJobs := cron.CRMJobs{}
 	if cfg.MarketingEvents.Enabled() {
 		crmJobs.Delivery = service.NewMarketingEventDeliveryService(
 			marketingOutbox, httpclient.NewMarketingEventsClient(infra.HTTPClient, cfg.MarketingEvents.URL),
@@ -233,8 +229,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		name: "CRM scheduler",
 		build: func() (scheduler, error) {
 			return cron.NewCRMScheduler(
-				c.organizationRunner, cloudOrganizations, marketingSecrets, crmJobs,
-				cfg.ReservationVisitedCron, cfg.FeedbackRequestCron, logger,
+				c.organizationRunner, cloudOrganizations, marketingSecrets, crmJobs, logger,
 			)
 		},
 	})
@@ -413,7 +408,6 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		reservation:           handler.NewReservationHandler(reservationService),
 		reservationLive:       handler.NewReservationStreamHandler(reservationHub, logger),
 		contact:               handler.NewContactHandler(contactService),
-		feedback:              handler.NewFeedbackHandler(feedbackService),
 		notifChannel:          handler.NewNotificationChannelHandler(notificationChannelService),
 		notifRule:             handler.NewNotificationRuleHandler(notificationRuleService),
 		paymentWebhook:        handler.NewPaymentWebhookHandler(paymentWebhooks, logger),

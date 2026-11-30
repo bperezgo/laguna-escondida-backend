@@ -72,10 +72,6 @@ func (r *CachedOrganizationSettingsRepository) UpdateOrdering(ctx context.Contex
 	return r.invalidateAfter(ctx, func() (*dto.OrganizationSettingsView, error) { return r.inner.UpdateOrdering(ctx, merge) })
 }
 
-func (r *CachedOrganizationSettingsRepository) UpdateFeedback(ctx context.Context, merge ports.FeedbackMerge) (*dto.OrganizationSettingsView, error) {
-	return r.invalidateAfter(ctx, func() (*dto.OrganizationSettingsView, error) { return r.inner.UpdateFeedback(ctx, merge) })
-}
-
 func (r *CachedOrganizationSettingsRepository) UpdateReservations(ctx context.Context, merge ports.ReservationsMerge) (*dto.OrganizationSettingsView, error) {
 	return r.invalidateAfter(ctx, func() (*dto.OrganizationSettingsView, error) { return r.inner.UpdateReservations(ctx, merge) })
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"laguna-escondida/backend/internal/domain/aggregate/feedback"
 	"laguna-escondida/backend/internal/domain/aggregate/ordering"
 	"laguna-escondida/backend/internal/domain/aggregate/reservation"
 	"laguna-escondida/backend/internal/domain/dto"
@@ -59,12 +58,9 @@ func (s *OrganizationSettingsService) Get(ctx context.Context) (*dto.Organizatio
 }
 
 // Update merges under the repository's row lock, so a pause and a schedule edit saved together
-// don't overwrite each other. The feedback and reservations patches are checked first, so an
-// invalid one changes nothing; the reservations check is repeated under the lock.
+// don't overwrite each other. The reservations patch is checked first, so an invalid one changes
+// nothing; the check is repeated under the lock.
 func (s *OrganizationSettingsService) Update(ctx context.Context, req *dto.UpdateOrganizationSettingsRequest) (*dto.OrganizationSettingsResponse, error) {
-	if _, err := feedback.ApplySettingsPatch(dto.FeedbackSettings{}, req.Feedback); err != nil {
-		return nil, err
-	}
 	if req.Reservations != nil {
 		current, err := s.repo.Get(ctx)
 		if err != nil {
@@ -76,20 +72,12 @@ func (s *OrganizationSettingsService) Update(ctx context.Context, req *dto.Updat
 	}
 	var saved *dto.OrganizationSettingsView
 	var err error
-	if (req.Feedback == nil && req.Reservations == nil) || req.Ordering != nil {
+	if req.Reservations == nil || req.Ordering != nil {
 		saved, err = s.repo.UpdateOrdering(ctx, func(current dto.OrderingSettings) (dto.OrderingSettings, error) {
 			return ordering.ApplyPatch(current, req.Ordering)
 		})
 		if err != nil {
 			return nil, fmt.Errorf("update ordering settings: %w", err)
-		}
-	}
-	if req.Feedback != nil {
-		saved, err = s.repo.UpdateFeedback(ctx, func(current dto.FeedbackSettings) (dto.FeedbackSettings, error) {
-			return feedback.ApplySettingsPatch(current, req.Feedback)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("update feedback settings: %w", err)
 		}
 	}
 	if req.Reservations != nil {
@@ -112,9 +100,6 @@ func (s *OrganizationSettingsService) RequiredPermissions(req *dto.UpdateOrganiz
 	if ordering.TouchesSchedule(req.Ordering) {
 		required = append(required, permissions.OrderingManage)
 	}
-	if feedback.TouchesSettings(req.Feedback) {
-		required = append(required, permissions.SettingsFeedbackUpdate)
-	}
 	if reservation.TouchesSettings(req.Reservations) {
 		required = append(required, permissions.SettingsReservationsUpdate)
 	}
@@ -128,7 +113,7 @@ func (s *OrganizationSettingsService) respond(view *dto.OrganizationSettingsView
 		return nil, err
 	}
 	return &dto.OrganizationSettingsResponse{
-		Ordering: settings, Feedback: view.Feedback, Reservations: reservation.NormalizeSettings(view.Reservations),
+		Ordering: settings, Reservations: reservation.NormalizeSettings(view.Reservations),
 		Availability: availability, Timezone: view.Timezone,
 	}, nil
 }

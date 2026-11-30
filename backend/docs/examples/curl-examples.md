@@ -1130,9 +1130,9 @@ curl -X PATCH "$BASE_URL/organization/settings" \
 
 ---
 
-## Reservations, Contacts and Feedback (cloud only)
+## Reservations and Contacts (cloud only)
 
-Reading needs `reservations:read` (admin, manager, agent); confirming, declining, cancelling as staff and no-shows need `reservations:manage` (admin, manager). The agent creates `whatsapp` requests with its organization API key (`reservations:create`). See [reservations](../api/reservations.md), [contacts](../api/contacts.md) and [feedback](../api/feedback.md).
+Reading needs `reservations:read` (admin, manager, agent); confirming, declining, cancelling as staff, visits and no-shows need `reservations:manage` (admin, manager). The agent creates `whatsapp` requests with its organization API key (`reservations:create`). See [reservations](../api/reservations.md) and [contacts](../api/contacts.md).
 
 ### Enter a Phone Booking (stored as confirmed)
 
@@ -1245,7 +1245,14 @@ curl -X POST "$BASE_URL/reservations/$RESERVATION_ID/cancel" \
   -d '{"customer_phone":"+573005551234"}'
 ```
 
-### Mark a No-show (a confirmed one, an unanswered request once its time came, or a visit until feedback was requested)
+### Mark a Guest as Arrived (from 60 minutes before the reservation, or to correct a no-show)
+
+```bash
+curl -X POST "$BASE_URL/reservations/$RESERVATION_ID/visited" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Mark a No-show (a confirmed one, an unanswered request once its time came, or to correct a mistaken visit)
 
 ```bash
 curl -X POST "$BASE_URL/reservations/$RESERVATION_ID/no-show" \
@@ -1267,47 +1274,10 @@ curl -X GET "$BASE_URL/contacts?search=ana&limit=20" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-### A Contact's History (reservations and feedback)
+### A Contact's History (reservations)
 
 ```bash
 curl -X GET "$BASE_URL/contacts/$CONTACT_ID" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-### Share the Review Link With Every Guest
-
-```bash
-curl -X PATCH "$BASE_URL/organization/settings" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"feedback":{"review_link_enabled":true,"review_url":"https://g.page/r/abc/review"}}'
-```
-
-### Record a Guest's Answer (agent)
-
-```bash
-curl -X POST "$BASE_URL/feedback" \
-  -H "Authorization: Bearer $AGENT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"customer_phone":"+573005551234","rating":2,"comment":"La música muy alta"}'
-```
-
-```bash
-# 200 {"feedback":{...,"rating":2,"needs_attention":true},"escalate":true,"review_url":"https://g.page/r/abc/review"}
-# 404 {"error":"no visit awaiting feedback","code":"NO_VISIT_AWAITING_FEEDBACK"} when the phone has no open request
-```
-
-### This Week's Unhappy Guests
-
-```bash
-curl -X GET "$BASE_URL/feedback?needs_attention=true" \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-### Feedback for a Date Range
-
-```bash
-curl -X GET "$BASE_URL/feedback?from=2026-11-01&to=2026-11-15" \
   -H "Authorization: Bearer $TOKEN"
 ```
 

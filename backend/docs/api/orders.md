@@ -221,6 +221,7 @@ A request that dies mid-flight holds its key for 2 minutes, after which a retry 
 | origin              | object | No       | Where an agent order came from, set by the customer MCP server from the WhatsApp runtime's headers. Fixed at creation; returned on staff reads. See [Reservations → Origin](./reservations.md#origin) |
 | origin.channel_id   | string | No       | marketing-app channel (≤128); an agent order with one reports `order.paid` / `order.cancelled` to marketing-app ([marketing events](./marketing-events.md)) |
 | origin.conversation_id | string | No    | marketing-app conversation (≤128) |
+| origin.marketing_contact_id | string | No | Encargado's contact id, a canonical lowercase UUID; a malformed value is dropped, never failing the order |
 | origin.attribution  | object | No       | `source`, `ad_id`, `clicked_at`, `campaign_id`, `campaign_name`; an invalid field is dropped, never failing the order |
 
 ### Plate choices

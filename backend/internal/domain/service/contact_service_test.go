@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -18,7 +19,6 @@ import (
 type contactFixture struct {
 	contacts     *mocks.MockContactRepository
 	reservations *mocks.MockReservationRepository
-	feedback     *mocks.MockFeedbackRepository
 	service      *ContactService
 }
 
@@ -26,9 +26,8 @@ func newContactFixture(t *testing.T) *contactFixture {
 	f := &contactFixture{
 		contacts:     mocks.NewMockContactRepository(t),
 		reservations: mocks.NewMockReservationRepository(t),
-		feedback:     mocks.NewMockFeedbackRepository(t),
 	}
-	f.service = NewContactService(f.contacts, f.reservations, f.feedback)
+	f.service = NewContactService(f.contacts, f.reservations)
 	return f
 }
 
@@ -204,27 +203,26 @@ func TestContactService_Get_ARegularWithHistory(t *testing.T) {
 	f.reservations.EXPECT().List(mock.Anything, dto.ReservationListFilter{ContactID: "c1"}).Return([]*dto.Reservation{
 		{ID: "r1"}, {ID: "r2"}, {ID: "r3"},
 	}, nil).Once()
-	f.feedback.EXPECT().List(mock.Anything, dto.FeedbackListFilter{ContactID: "c1"}).Return([]*dto.Feedback{{ID: "f2"}, {ID: "f1"}}, nil).Once()
 
 	detail, err := f.service.Get(crmContext(), "c1")
 
 	require.NoError(t, err)
 	assert.Equal(t, "A", *detail.FirstTouch.AdID)
 	assert.Equal(t, []string{"r3", "r2", "r1"}, []string{detail.Reservations[0].ID, detail.Reservations[1].ID, detail.Reservations[2].ID}, "newest first")
-	assert.Len(t, detail.Feedback, 2)
+	body, err := json.Marshal(detail)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "feedback")
 }
 
 func TestContactService_Get_EmptyHistoryIsEmptyLists(t *testing.T) {
 	f := newContactFixture(t)
 	f.contacts.EXPECT().FindByID(mock.Anything, "c1").Return(&dto.Contact{ID: "c1"}, nil).Once()
 	f.reservations.EXPECT().List(mock.Anything, mock.Anything).Return(nil, nil).Once()
-	f.feedback.EXPECT().List(mock.Anything, mock.Anything).Return(nil, nil).Once()
 
 	detail, err := f.service.Get(crmContext(), "c1")
 
 	require.NoError(t, err)
 	assert.NotNil(t, detail.Reservations)
-	assert.NotNil(t, detail.Feedback)
 }
 
 func TestContactService_Get_Errors(t *testing.T) {
@@ -240,13 +238,5 @@ func TestContactService_Get_Errors(t *testing.T) {
 		f.reservations.EXPECT().List(mock.Anything, mock.Anything).Return(nil, errors.New("db down")).Once()
 		_, err := f.service.Get(crmContext(), "c1")
 		require.ErrorIs(t, err, domainError.ErrReservationOperation)
-	})
-	t.Run("feedback", func(t *testing.T) {
-		f := newContactFixture(t)
-		f.contacts.EXPECT().FindByID(mock.Anything, "c1").Return(&dto.Contact{ID: "c1"}, nil).Once()
-		f.reservations.EXPECT().List(mock.Anything, mock.Anything).Return(nil, nil).Once()
-		f.feedback.EXPECT().List(mock.Anything, mock.Anything).Return(nil, errors.New("db down")).Once()
-		_, err := f.service.Get(crmContext(), "c1")
-		require.ErrorIs(t, err, domainError.ErrFeedbackOperation)
 	})
 }

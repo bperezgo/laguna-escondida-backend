@@ -210,6 +210,10 @@ func (s *ReservationService) MarkNoShow(ctx context.Context, id string) (*dto.Re
 	return s.transition(ctx, id, func(a *reservation.Aggregate, now time.Time) error { return a.MarkNoShow(now) })
 }
 
+func (s *ReservationService) MarkVisited(ctx context.Context, id string) (*dto.Reservation, error) {
+	return s.transition(ctx, id, func(a *reservation.Aggregate, now time.Time) error { return a.MarkVisited(now) })
+}
+
 // CancelByCustomer answers "not found" for another phone's reservation and for one the guest can
 // no longer cancel, so the agent learns nothing about ids that aren't the caller's.
 func (s *ReservationService) CancelByCustomer(ctx context.Context, id, rawPhone string) (*dto.Reservation, error) {
@@ -335,39 +339,6 @@ func (s *ReservationService) listFilter(ctx context.Context, query dto.Reservati
 	end := start.AddDate(0, 0, 1)
 	filter.From, filter.To = &start, &end
 	return filter, nil
-}
-
-// MarkVisited moves every confirmed reservation two hours past its start to visited.
-func (s *ReservationService) MarkVisited(ctx context.Context) (int, error) {
-	now := s.now()
-	due, err := s.reservations.ListConfirmedStartedBefore(ctx, now.Add(-reservation.VisitedAfter))
-	if err != nil {
-		return 0, fmt.Errorf("%w: list confirmed reservations: %w", domainError.ErrReservationOperation, err)
-	}
-	marked := 0
-	for _, current := range due {
-		aggregate := reservation.FromDTO(current)
-		if err := aggregate.MarkVisited(now); err != nil {
-			continue
-		}
-		visited := aggregate.ToDTO()
-		err := s.unitOfWork.Do(ctx, func(ctx context.Context) error {
-			if err := s.reservations.Update(ctx, visited, current.Status); err != nil {
-				return err
-			}
-			return s.events.RecordReservationAttendance(ctx, visited, current.Status, now)
-		})
-		if errors.Is(err, domainError.ErrReservationTransition) {
-			// Staff changed it since the list was read; their change stands.
-			continue
-		}
-		if err != nil {
-			return marked, fmt.Errorf("%w: mark reservation %s visited: %w", domainError.ErrReservationOperation, current.ID, err)
-		}
-		s.live.ReservationChanged(ctx, visited)
-		marked++
-	}
-	return marked, nil
 }
 
 func (s *ReservationService) location(ctx context.Context) (*time.Location, error) {

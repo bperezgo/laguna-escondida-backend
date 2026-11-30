@@ -6,22 +6,25 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
 )
 
 const (
-	maxOriginIDLength       = 128
-	maxAdIDLength           = 64
-	maxCampaignNameLength   = 255
-	maxClickedAtClockSkew   = 5 * time.Minute
-	originFieldClickedAt    = "origin.attribution.clicked_at"
-	originFieldSource       = "origin.attribution.source"
-	originFieldAdID         = "origin.attribution.ad_id"
-	originFieldCampaignID   = "origin.attribution.campaign_id"
-	originFieldCampaign     = "origin.attribution.campaign_name"
-	originFieldChannel      = "origin.channel_id"
-	originFieldConversation = "origin.conversation_id"
+	maxOriginIDLength           = 128
+	maxAdIDLength               = 64
+	maxCampaignNameLength       = 255
+	maxClickedAtClockSkew       = 5 * time.Minute
+	originFieldClickedAt        = "origin.attribution.clicked_at"
+	originFieldSource           = "origin.attribution.source"
+	originFieldAdID             = "origin.attribution.ad_id"
+	originFieldCampaignID       = "origin.attribution.campaign_id"
+	originFieldCampaign         = "origin.attribution.campaign_name"
+	originFieldChannel          = "origin.channel_id"
+	originFieldConversation     = "origin.conversation_id"
+	originFieldMarketingContact = "origin.marketing_contact_id"
 )
 
 var attributionSourcePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
@@ -39,8 +42,15 @@ func NewOrigin(req *dto.OriginRequest, now time.Time) (origin dto.Origin, droppe
 	if origin.ConversationID, err = originID(req.ConversationID, originFieldConversation); err != nil {
 		return dto.Origin{}, nil, err
 	}
+	if contact := trimmed(req.MarketingContactID); contact != nil {
+		if id, parseErr := uuid.Parse(*contact); parseErr == nil && id.String() == *contact {
+			origin.MarketingContactID = contact
+		} else {
+			dropped = append(dropped, originFieldMarketingContact)
+		}
+	}
 	if req.Attribution == nil {
-		return origin, nil, nil
+		return origin, dropped, nil
 	}
 
 	a := req.Attribution

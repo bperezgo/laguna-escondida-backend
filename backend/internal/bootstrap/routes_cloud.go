@@ -40,7 +40,6 @@ type cloudHandlers struct {
 	reservation     *handler.ReservationHandler
 	reservationLive *handler.ReservationStreamHandler
 	contact         *handler.ContactHandler
-	feedback        *handler.FeedbackHandler
 	notifChannel    *handler.NotificationChannelHandler
 	notifRule       *handler.NotificationRuleHandler
 	paymentWebhook  *handler.PaymentWebhookHandler
@@ -133,7 +132,7 @@ func registerCloudRoutes(router *gin.Engine, adminAPIKey string, jwtService *ser
 	router.GET("/api/payments/qr/:token", h.paymentQR.ImageHandler)
 	RegisterOrganizationAPIKeyRoutes(router, h.apiKey, jwtService)
 	router.POST("/api/edge/enroll", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.EdgeEnroll), h.edgeEnroll.EnrollHandler)
-	RegisterReservationRoutes(router, h.reservation, h.contact, h.feedback, jwtService)
+	RegisterReservationRoutes(router, h.reservation, h.contact, jwtService)
 	RegisterDeliveryRoutes(router, h.delivery, jwtService)
 	// Staff screens only: the WhatsApp agent holds reservations:read but has no use for a live feed.
 	router.GET("/api/sse/reservations", handler.SSEMiddleware(), handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ReservationsManage), h.reservationLive.StreamHandler)
@@ -154,10 +153,10 @@ func RegisterDeliveryRoutes(router *gin.Engine, deliveries *handler.DeliveryHand
 	d.POST("/orders/:id/fail", change, deliveries.FailHandler)
 }
 
-// RegisterReservationRoutes is cloud-only: reservations, contacts and feedback live in the cloud,
+// RegisterReservationRoutes is cloud-only: reservations and contacts live in the cloud,
 // and the box never reaches the agent or marketing-app. Creating and cancelling let the agent's
 // reservations:create through; the handler holds it to WhatsApp requests and its own guest.
-func RegisterReservationRoutes(router *gin.Engine, reservations *handler.ReservationHandler, contacts *handler.ContactHandler, feedback *handler.FeedbackHandler, jwtService *service.JWTService) {
+func RegisterReservationRoutes(router *gin.Engine, reservations *handler.ReservationHandler, contacts *handler.ContactHandler, jwtService *service.JWTService) {
 	r := router.Group("/api/reservations", handler.JWTAuthMiddleware(jwtService))
 	r.GET("", handler.RequirePermission(permissions.ReservationsRead), reservations.ListHandler)
 	r.GET("/:id", handler.RequirePermission(permissions.ReservationsRead), reservations.GetHandler)
@@ -166,14 +165,11 @@ func RegisterReservationRoutes(router *gin.Engine, reservations *handler.Reserva
 	r.POST("/:id/decline", handler.RequirePermission(permissions.ReservationsManage), reservations.DeclineHandler)
 	r.POST("/:id/cancel", handler.RequireAnyPermission(permissions.ReservationsCreate, permissions.ReservationsManage), reservations.CancelHandler)
 	r.POST("/:id/no-show", handler.RequirePermission(permissions.ReservationsManage), reservations.NoShowHandler)
+	r.POST("/:id/visited", handler.RequirePermission(permissions.ReservationsManage), reservations.VisitedHandler)
 
 	c := router.Group("/api/contacts", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ReservationsRead))
 	c.GET("", contacts.ListHandler)
 	c.GET("/:id", contacts.GetHandler)
-
-	f := router.Group("/api/feedback", handler.JWTAuthMiddleware(jwtService))
-	f.GET("", handler.RequirePermission(permissions.FeedbackRead), feedback.ListHandler)
-	f.POST("", handler.RequirePermission(permissions.FeedbackCreate), feedback.RecordHandler)
 }
 
 // RegisterOrganizationSettingsRoutes is cloud-only: settings aren't synced, so the box reads as unconfigured.

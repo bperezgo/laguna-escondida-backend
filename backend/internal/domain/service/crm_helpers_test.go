@@ -116,8 +116,8 @@ func newRecordingEvents(t *testing.T, outbox *txOutbox) *MarketingEventService {
 	return NewMarketingEventService(outbox, crmOrganizations(t), staticSecrets{crmOrgID: crmSecret}, true)
 }
 
-func crmSettings(t *testing.T, feedback dto.FeedbackSettings) *mocks.MockOrganizationSettingsRepository {
+func crmSettings(t *testing.T) *mocks.MockOrganizationSettingsRepository {
 	settings := mocks.NewMockOrganizationSettingsRepository(t)
-	settings.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{Timezone: crmTimezone, Feedback: feedback}, nil).Maybe()
+	settings.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{Timezone: crmTimezone}, nil).Maybe()
 	return settings
 }

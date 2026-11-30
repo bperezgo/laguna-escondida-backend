@@ -18,35 +18,35 @@ const (
 	maxNotesLength         = 500
 	maxDeclineReasonLength = 255
 	maxDaysAhead           = 60
-	// VisitedAfter is how long after it starts a confirmed reservation counts as visited.
-	VisitedAfter = 2 * time.Hour
+	// VisitableBefore is how early staff can mark a guest as arrived.
+	VisitableBefore = 60 * time.Minute
 )
 
-// transitions is the whole lifecycle; requested → no_show and visited → no_show are further limited by MarkNoShow.
+// transitions is the whole lifecycle; requested → no_show and any → visited are further limited by MarkNoShow and MarkVisited.
 var transitions = map[dto.ReservationStatus][]dto.ReservationStatus{
-	dto.ReservationStatusRequested: {dto.ReservationStatusConfirmed, dto.ReservationStatusDeclined, dto.ReservationStatusCancelled, dto.ReservationStatusNoShow},
+	dto.ReservationStatusRequested: {dto.ReservationStatusConfirmed, dto.ReservationStatusDeclined, dto.ReservationStatusCancelled, dto.ReservationStatusNoShow, dto.ReservationStatusVisited},
 	dto.ReservationStatusConfirmed: {dto.ReservationStatusVisited, dto.ReservationStatusCancelled, dto.ReservationStatusNoShow},
 	dto.ReservationStatusVisited:   {dto.ReservationStatusNoShow},
+	dto.ReservationStatusNoShow:    {dto.ReservationStatusVisited},
 }
 
 type Aggregate struct {
-	id                string
-	contactID         string
-	contactPhone      string
-	name              string
-	partySize         int
-	startsAt          time.Time
-	notes             *string
-	source            dto.ReservationSource
-	status            dto.ReservationStatus
-	pendingReason     *dto.ReservationPendingReason
-	declineReason     *string
-	cancelledBy       *dto.ReservationCancelledBy
-	visitedAt         *time.Time
-	feedbackRequested bool
-	origin            dto.Origin
-	createdAt         time.Time
-	updatedAt         time.Time
+	id            string
+	contactID     string
+	contactPhone  string
+	name          string
+	partySize     int
+	startsAt      time.Time
+	notes         *string
+	source        dto.ReservationSource
+	status        dto.ReservationStatus
+	pendingReason *dto.ReservationPendingReason
+	declineReason *string
+	cancelledBy   *dto.ReservationCancelledBy
+	visitedAt     *time.Time
+	origin        dto.Origin
+	createdAt     time.Time
+	updatedAt     time.Time
 }
 
 // NewFromCreateRequest validates a new reservation. A WhatsApp request is stored as decided (requested
@@ -96,23 +96,22 @@ func ValidateRequest(req *dto.CreateReservationRequest, now time.Time) error {
 
 func FromDTO(r *dto.Reservation) *Aggregate {
 	return &Aggregate{
-		id:                r.ID,
-		contactID:         r.ContactID,
-		contactPhone:      r.ContactPhone,
-		name:              r.Name,
-		partySize:         r.PartySize,
-		startsAt:          r.StartsAt,
-		notes:             r.Notes,
-		source:            r.Source,
-		status:            r.Status,
-		pendingReason:     r.PendingReason,
-		declineReason:     r.DeclineReason,
-		cancelledBy:       r.CancelledBy,
-		visitedAt:         r.VisitedAt,
-		feedbackRequested: r.FeedbackRequested,
-		origin:            r.Origin,
-		createdAt:         r.CreatedAt,
-		updatedAt:         r.UpdatedAt,
+		id:            r.ID,
+		contactID:     r.ContactID,
+		contactPhone:  r.ContactPhone,
+		name:          r.Name,
+		partySize:     r.PartySize,
+		startsAt:      r.StartsAt,
+		notes:         r.Notes,
+		source:        r.Source,
+		status:        r.Status,
+		pendingReason: r.PendingReason,
+		declineReason: r.DeclineReason,
+		cancelledBy:   r.CancelledBy,
+		visitedAt:     r.VisitedAt,
+		origin:        r.Origin,
+		createdAt:     r.CreatedAt,
+		updatedAt:     r.UpdatedAt,
 	}
 }
 
@@ -151,17 +150,20 @@ func (a *Aggregate) CustomerMayCancel(now time.Time) bool {
 	return (a.status == dto.ReservationStatusRequested || a.status == dto.ReservationStatusConfirmed) && a.startsAt.After(now)
 }
 
-// MarkNoShow lets staff correct a visit overnight, but not once the guest was asked how it went.
-// A request nobody answered can be closed as a no-show once its time has come.
+// MarkNoShow also corrects a mistaken visit. A request nobody answered can be closed as a no-show
+// once its time has come.
 func (a *Aggregate) MarkNoShow(now time.Time) error {
-	if (a.status == dto.ReservationStatusVisited && a.feedbackRequested) ||
-		(a.status == dto.ReservationStatusRequested && a.startsAt.After(now)) {
+	if a.status == dto.ReservationStatusRequested && a.startsAt.After(now) {
 		return &domainError.ReservationTransitionError{From: string(a.status), To: string(dto.ReservationStatusNoShow)}
 	}
 	return a.moveTo(dto.ReservationStatusNoShow, now)
 }
 
+// MarkVisited is staff saying the guest came: from VisitableBefore its start, and to correct a no-show.
 func (a *Aggregate) MarkVisited(now time.Time) error {
+	if now.Before(a.startsAt.Add(-VisitableBefore)) {
+		return &domainError.ReservationTransitionError{From: string(a.status), To: string(dto.ReservationStatusVisited)}
+	}
 	if err := a.moveTo(dto.ReservationStatusVisited, now); err != nil {
 		return err
 	}
@@ -194,23 +196,22 @@ func (a *Aggregate) ContactPhone() string {
 
 func (a *Aggregate) ToDTO() *dto.Reservation {
 	return &dto.Reservation{
-		ID:                a.id,
-		ContactID:         a.contactID,
-		ContactPhone:      a.contactPhone,
-		Name:              a.name,
-		PartySize:         a.partySize,
-		StartsAt:          a.startsAt,
-		Notes:             a.notes,
-		Source:            a.source,
-		Status:            a.status,
-		PendingReason:     a.pendingReason,
-		DeclineReason:     a.declineReason,
-		CancelledBy:       a.cancelledBy,
-		VisitedAt:         a.visitedAt,
-		FeedbackRequested: a.feedbackRequested,
-		Origin:            a.origin,
-		CreatedAt:         a.createdAt,
-		UpdatedAt:         a.updatedAt,
+		ID:            a.id,
+		ContactID:     a.contactID,
+		ContactPhone:  a.contactPhone,
+		Name:          a.name,
+		PartySize:     a.partySize,
+		StartsAt:      a.startsAt,
+		Notes:         a.notes,
+		Source:        a.source,
+		Status:        a.status,
+		PendingReason: a.pendingReason,
+		DeclineReason: a.declineReason,
+		CancelledBy:   a.cancelledBy,
+		VisitedAt:     a.visitedAt,
+		Origin:        a.origin,
+		CreatedAt:     a.createdAt,
+		UpdatedAt:     a.updatedAt,
 	}
 }
 

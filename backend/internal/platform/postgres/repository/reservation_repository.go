@@ -45,15 +45,13 @@ func (reservationModel) TableName() string {
 	return "reservations"
 }
 
-// reservationRow is a reservation as read: with its contact's phone and whether feedback was asked.
+// reservationRow is a reservation as read: with its contact's phone.
 type reservationRow struct {
-	Reservation       reservationModel `gorm:"embedded"`
-	ContactPhone      string           `gorm:"column:contact_phone"`
-	FeedbackRequested bool             `gorm:"column:feedback_requested"`
+	Reservation  reservationModel `gorm:"embedded"`
+	ContactPhone string           `gorm:"column:contact_phone"`
 }
 
-const reservationColumns = `reservations.*, contacts.phone AS contact_phone,
-	EXISTS (SELECT 1 FROM feedback_requests WHERE feedback_requests.reservation_id = reservations.id) AS feedback_requested`
+const reservationColumns = `reservations.*, contacts.phone AS contact_phone`
 
 func (r *ReservationRepository) Create(ctx context.Context, reservation *dto.Reservation) error {
 	db, err := postgres.TenantDB(ctx, r.db)
@@ -142,20 +140,6 @@ func (r *ReservationRepository) List(ctx context.Context, filter dto.Reservation
 	})
 }
 
-func (r *ReservationRepository) ListConfirmedStartedBefore(ctx context.Context, cutoff time.Time) ([]*dto.Reservation, error) {
-	return r.find(ctx, func(q *gorm.DB) *gorm.DB {
-		return q.Where("reservations.status = ? AND reservations.starts_at < ?", string(dto.ReservationStatusConfirmed), cutoff)
-	})
-}
-
-func (r *ReservationRepository) ListAwaitingFeedback(ctx context.Context, visitedSince time.Time) ([]*dto.Reservation, error) {
-	return r.find(ctx, func(q *gorm.DB) *gorm.DB {
-		return q.Where(`reservations.status = ? AND reservations.channel_id IS NOT NULL AND reservations.visited_at >= ?
-			AND NOT EXISTS (SELECT 1 FROM feedback_requests WHERE feedback_requests.reservation_id = reservations.id)`,
-			string(dto.ReservationStatusVisited), visitedSince)
-	})
-}
-
 func (r *ReservationRepository) LockDayAndCountGuests(ctx context.Context, dayStart, dayEnd time.Time) (int, error) {
 	orgID, err := postgres.OrgID(ctx)
 	if err != nil {
@@ -202,22 +186,21 @@ func (r *ReservationRepository) find(ctx context.Context, narrow func(*gorm.DB) 
 func (row *reservationRow) toDTO() *dto.Reservation {
 	m := row.Reservation
 	res := &dto.Reservation{
-		ID:                m.ID,
-		ContactID:         m.ContactID,
-		ContactPhone:      row.ContactPhone,
-		Name:              m.Name,
-		PartySize:         m.PartySize,
-		StartsAt:          m.StartsAt,
-		Notes:             m.Notes,
-		Source:            dto.ReservationSource(m.Source),
-		Status:            dto.ReservationStatus(m.Status),
-		PendingReason:     (*dto.ReservationPendingReason)(m.PendingReason),
-		DeclineReason:     m.DeclineReason,
-		CancelledBy:       (*dto.ReservationCancelledBy)(m.CancelledBy),
-		VisitedAt:         m.VisitedAt,
-		FeedbackRequested: row.FeedbackRequested,
-		CreatedAt:         m.CreatedAt,
-		UpdatedAt:         m.UpdatedAt,
+		ID:            m.ID,
+		ContactID:     m.ContactID,
+		ContactPhone:  row.ContactPhone,
+		Name:          m.Name,
+		PartySize:     m.PartySize,
+		StartsAt:      m.StartsAt,
+		Notes:         m.Notes,
+		Source:        dto.ReservationSource(m.Source),
+		Status:        dto.ReservationStatus(m.Status),
+		PendingReason: (*dto.ReservationPendingReason)(m.PendingReason),
+		DeclineReason: m.DeclineReason,
+		CancelledBy:   (*dto.ReservationCancelledBy)(m.CancelledBy),
+		VisitedAt:     m.VisitedAt,
+		CreatedAt:     m.CreatedAt,
+		UpdatedAt:     m.UpdatedAt,
 	}
 	if origin := m.toDTO(); origin != nil {
 		res.Origin = *origin

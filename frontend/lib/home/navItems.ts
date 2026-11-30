@@ -2,7 +2,7 @@ import { PERMISSIONS } from "../permissions/constants.ts";
 import { pageVisible } from "../plans.ts";
 import { visibleSettingsSections, type VisibilityContext } from "../settings/hub.ts";
 
-export type NavGroup = "vender" | "menu" | "inventario" | "finanzas" | "clientes" | "ajustes";
+export type NavGroup = "vender" | "menu" | "inventario" | "finanzas" | "ajustes";
 
 export type NavIcon =
   | "house"
@@ -152,14 +152,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: "finanzas",
     icon: "file-text",
     permissions: [PERMISSIONS.SUPPORT_DOCUMENTS_READ],
-    cloudOnly: true,
-  },
-  {
-    href: "/feedback",
-    title: "Opiniones",
-    group: "clientes",
-    icon: "star",
-    permissions: [PERMISSIONS.FEEDBACK_READ],
     cloudOnly: true,
   },
   {

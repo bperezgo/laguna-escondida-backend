@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -33,12 +32,6 @@ type declineReservationInput struct {
 	Reason *string `json:"reason,omitempty" jsonschema:"why, told to the guest, e.g. Fully booked"`
 }
 
-type listFeedbackInput struct {
-	From           *string `json:"from,omitempty" jsonschema:"first day, YYYY-MM-DD (default this week's Monday)"`
-	To             *string `json:"to,omitempty" jsonschema:"last day, YYYY-MM-DD, inclusive (default six days after from)"`
-	NeedsAttention *bool   `json:"needs_attention,omitempty" jsonschema:"only ratings of 1 to 3"`
-}
-
 type contactIDInput struct {
 	ID string `json:"id" jsonschema:"the contact id (UUID)"`
 }
@@ -66,7 +59,7 @@ func registerReservationTools(s *mcp.Server, c *Client) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_reservation",
-		Description: "Read one reservation by id (cloud only), with its origin and whether feedback was requested.",
+		Description: "Read one reservation by id (cloud only), with its origin.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in reservationStaffIDInput) (*mcp.CallToolResult, any, error) {
 		body, err := c.Get(ctx, "/api/reservations/"+url.PathEscape(in.ID), nil)
 		if err != nil {
@@ -101,8 +94,10 @@ func registerReservationTools(s *mcp.Server, c *Client) {
 	}
 	transition("confirm_reservation", "/confirm", "Confirm a requested reservation (cloud only). A WhatsApp guest is messaged that it is confirmed.")
 	transition("cancel_reservation", "/cancel", "Cancel a requested or confirmed reservation as staff (cloud only). A WhatsApp guest is told.")
+	transition("mark_reservation_visited", "/visited",
+		"Mark a reservation as visited: the guest came (cloud only). Allowed from 60 minutes before its start, and to correct a no-show.")
 	transition("mark_reservation_no_show", "/no-show",
-		"Mark a confirmed reservation, or one marked visited before its feedback was asked, as a no-show (cloud only). No feedback is then requested.")
+		"Mark a reservation as a no-show (cloud only), also to correct a mistaken visit.")
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "decline_reservation",
@@ -116,25 +111,8 @@ func registerReservationTools(s *mcp.Server, c *Client) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_feedback",
-		Description: "List guests' feedback recorded between two days (cloud only), newest first, each with rating, comment, phone and reservation. needs_attention lists ratings of 1 to 3 only.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listFeedbackInput) (*mcp.CallToolResult, any, error) {
-		q := url.Values{}
-		setIfPresent(q, "from", in.From)
-		setIfPresent(q, "to", in.To)
-		if in.NeedsAttention != nil {
-			q.Set("needs_attention", strconv.FormatBool(*in.NeedsAttention))
-		}
-		body, err := c.Get(ctx, "/api/feedback", q)
-		if err != nil {
-			return toolError(err)
-		}
-		return ok(body)
-	})
-
-	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_contact",
-		Description: "Read a guest contact by id (cloud only): phone, name, the ad that first brought them, their reservations and their feedback, newest first.",
+		Description: "Read a guest contact by id (cloud only): phone, name, the ad that first brought them and their reservations, newest first.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in contactIDInput) (*mcp.CallToolResult, any, error) {
 		body, err := c.Get(ctx, "/api/contacts/"+url.PathEscape(in.ID), nil)
 		if err != nil {

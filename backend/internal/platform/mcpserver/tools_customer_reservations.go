@@ -23,8 +23,6 @@ const customerReservationLookback = 24 * time.Hour
 // cancelled, so the tool never reveals whether an id exists.
 var errReservationNotFound = errors.New("reservation not found: it is not one of this customer's upcoming reservations")
 
-var errNoVisitAwaitingFeedback = errors.New("no visit awaiting feedback: this customer has no recent visit to rate")
-
 type createMyReservationInput struct {
 	Name      string  `json:"name" jsonschema:"the name the table is booked under"`
 	PartySize int     `json:"party_size" jsonschema:"how many people, 1 to 50"`
@@ -34,11 +32,6 @@ type createMyReservationInput struct {
 
 type reservationIDInput struct {
 	ReservationID string `json:"reservation_id" jsonschema:"the reservation id from create_my_reservation or get_my_reservations"`
-}
-
-type recordMyFeedbackInput struct {
-	Rating  int     `json:"rating" jsonschema:"how the visit went, 1 (bad) to 5 (great)"`
-	Comment *string `json:"comment,omitempty" jsonschema:"what the customer said, in their words"`
 }
 
 type reservationView struct {
@@ -52,11 +45,6 @@ type reservationView struct {
 
 type myReservations struct {
 	Reservations []reservationView `json:"reservations"`
-}
-
-type feedbackView struct {
-	Escalate  bool    `json:"escalate"`
-	ReviewURL *string `json:"review_url,omitempty"`
 }
 
 // viewReservation drops pending_reason once staff have answered: it only explains a wait.
@@ -168,29 +156,4 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 		return jsonOK(json.Marshal(viewReservation(cancelled)))
 	})
 
-	mcp.AddTool(s, &mcp.Tool{
-		Name: "record_my_feedback",
-		Description: "Record how the customer's recent visit went, after the restaurant asked them: a rating from 1 to 5 and their comment. " +
-			"If the result has review_url, share it and invite the customer to leave a review there. " +
-			"If escalate is true, apologise and hand the conversation to staff. " +
-			"Never offer a discount, gift or anything else in exchange for a review or a rating.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in recordMyFeedbackInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
-		if err != nil {
-			return toolError(err)
-		}
-		body, err := c.Post(ctx, "/api/feedback", dto.RecordFeedbackRequest{CustomerPhone: phone, Rating: in.Rating, Comment: in.Comment})
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-			return toolError(errNoVisitAwaitingFeedback)
-		}
-		if err != nil {
-			return backendFailure("the feedback was not recorded", err)
-		}
-		var recorded dto.RecordFeedbackResponse
-		if err := json.Unmarshal(body, &recorded); err != nil {
-			return toolError(fmt.Errorf("decode feedback: %w", err))
-		}
-		return jsonOK(json.Marshal(feedbackView{Escalate: recorded.Escalate, ReviewURL: recorded.ReviewURL}))
-	})
 }

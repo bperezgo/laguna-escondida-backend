@@ -53,6 +53,14 @@ func orderSubject(t *testing.T) dto.MarketingOrderSubject {
 	}
 }
 
+const marketingContactID = "7f3a2b1c-0000-4000-8000-000000000001"
+
+func orderSubjectWithContact(t *testing.T) dto.MarketingOrderSubject {
+	subject := orderSubject(t)
+	subject.Origin.MarketingContactID = strPtr(marketingContactID)
+	return subject
+}
+
 func fixtureReservation(t *testing.T, status dto.ReservationStatus) *dto.Reservation {
 	r := storedReservation(status, crmAt(t, 9, 20, 0).UTC())
 	return r
@@ -64,8 +72,6 @@ func TestMarketingEventService_EventBodiesMatchTheContract(t *testing.T) {
 	cancelled := fixtureReservation(t, dto.ReservationStatusCancelled)
 	by := dto.CancelledByCustomer
 	cancelled.CancelledBy, cancelled.Origin.ConversationID = &by, nil
-	visited := storedReservation(dto.ReservationStatusVisited, crmAt(t, 8, 20, 0))
-	feedbackRequest := &dto.FeedbackRequest{ID: "fr1", ReservationID: "r1", RequestedAt: crmAt(t, 9, 11, 5), ExpiresAt: crmAt(t, 16, 11, 5)}
 	confirmedAt := crmAt(t, 8, 15, 0)
 
 	tests := []struct {
@@ -77,7 +83,7 @@ func TestMarketingEventService_EventBodiesMatchTheContract(t *testing.T) {
 		recorded, index int
 	}{
 		{fixture: "order_paid.json", path: "/backend/events", wantType: dto.MarketingEventOrderPaid, recorded: 2, record: func(ctx context.Context, s *MarketingEventService) error {
-			return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, orderSubject(t))
+			return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, orderSubjectWithContact(t))
 		}},
 		{fixture: "order_paid_notification.json", path: "/backend/notifications", wantType: dto.MarketingEventOrderPaidNotification, recorded: 2, index: 1, record: func(ctx context.Context, s *MarketingEventService) error {
 			return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, orderSubject(t))
@@ -97,9 +103,6 @@ func TestMarketingEventService_EventBodiesMatchTheContract(t *testing.T) {
 		{fixture: "reservation_cancelled.json", path: "/backend/notifications", wantType: dto.MarketingEventReservationCancelled, record: func(ctx context.Context, s *MarketingEventService) error {
 			return s.RecordReservation(ctx, cancelled, confirmedAt)
 		}},
-		{fixture: "feedback_requested.json", path: "/backend/notifications", wantType: dto.MarketingEventFeedbackRequested, record: func(ctx context.Context, s *MarketingEventService) error {
-			return s.RecordFeedbackRequested(ctx, feedbackRequest, visited)
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
@@ -114,6 +117,22 @@ func TestMarketingEventService_EventBodiesMatchTheContract(t *testing.T) {
 			requireFixture(t, tt.fixture, event)
 		})
 	}
+}
+
+func TestMarketingEventService_TheSignatureCoversTheContactID(t *testing.T) {
+	outbox := &txOutbox{}
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, orderSubjectWithContact(t))
+	}, newRecordingEvents(t, outbox))
+	require.NotEmpty(t, events)
+	body := events[0].Body
+	signature := SignMarketingEvent(crmSecret, body)
+	require.Contains(t, string(body), `"contact_id":"`+marketingContactID+`"`)
+
+	tampered := []byte(strings.Replace(string(body), marketingContactID, "7f3a2b1c-0000-4000-8000-000000000002", 1))
+
+	assert.Equal(t, signature, SignMarketingEvent(crmSecret, body))
+	assert.NotEqual(t, signature, SignMarketingEvent(crmSecret, tampered))
 }
 
 func TestMarketingEventService_RecordsNothingWhen(t *testing.T) {
@@ -169,6 +188,10 @@ func TestMarketingEventService_ReservationStatesThatAreNotReported(t *testing.T)
 
 func TestMarketingEventService_RecordReservationAttendance(t *testing.T) {
 	at := crmAt(t, 9, 22, 30)
+	withContact := func(r *dto.Reservation) *dto.Reservation {
+		r.Origin.MarketingContactID = strPtr(marketingContactID)
+		return r
+	}
 	tests := []struct {
 		fixture  string
 		status   dto.ReservationStatus
@@ -182,7 +205,11 @@ func TestMarketingEventService_RecordReservationAttendance(t *testing.T) {
 		t.Run(tt.fixture, func(t *testing.T) {
 			outbox := &txOutbox{}
 			events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
-				return s.RecordReservationAttendance(ctx, fixtureReservation(t, tt.status), tt.previous, at)
+				r := fixtureReservation(t, tt.status)
+				if tt.status == dto.ReservationStatusVisited {
+					r = withContact(r)
+				}
+				return s.RecordReservationAttendance(ctx, r, tt.previous, at)
 			}, newRecordingEvents(t, outbox))
 
 			require.Len(t, events, 1)
@@ -222,16 +249,19 @@ func TestMarketingEventService_RecordReservationAttendance_RecordsNothingWhen(t 
 	}
 }
 
-func TestMarketingEventService_FeedbackWithoutChannelIsNotReported(t *testing.T) {
+func TestMarketingEventService_NoFeedbackRequestedEvent(t *testing.T) {
 	outbox := &txOutbox{}
-	r := storedReservation(dto.ReservationStatusVisited, time.Now())
-	r.Origin = dto.Origin{}
+	visited := fixtureReservation(t, dto.ReservationStatusVisited)
 
 	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
-		return s.RecordFeedbackRequested(ctx, &dto.FeedbackRequest{ID: "fr1"}, r)
+		return s.RecordReservationAttendance(ctx, visited, dto.ReservationStatusConfirmed, crmAt(t, 9, 11, 5))
 	}, newRecordingEvents(t, outbox))
 
-	assert.Empty(t, events)
+	var types []string
+	for _, event := range events {
+		types = append(types, string(event.Type))
+	}
+	assert.Equal(t, []string{"reservation.visited"}, types, "the morning after, nothing more is recorded")
 }
 
 func TestMarketingEventService_Failures(t *testing.T) {
@@ -263,13 +293,9 @@ func TestMarketingEventService_Failures(t *testing.T) {
 }
 
 func TestMarketingEventService_OrganizationFailuresFailEveryRecord(t *testing.T) {
-	visited := storedReservation(dto.ReservationStatusVisited, time.Now())
 	records := map[string]recordFunc{
 		"reservation": func(ctx context.Context, s *MarketingEventService) error {
 			return s.RecordReservation(ctx, fixtureReservation(t, dto.ReservationStatusConfirmed), time.Now())
-		},
-		"feedback": func(ctx context.Context, s *MarketingEventService) error {
-			return s.RecordFeedbackRequested(ctx, &dto.FeedbackRequest{ID: "fr1"}, visited)
 		},
 	}
 	for name, record := range records {

@@ -31,6 +31,7 @@ const (
 	// Where the conversation came from: forwarded as the created item's origin, never shown to the model.
 	channelIDHeader               = "X-Channel-Id"
 	conversationIDHeader          = "X-Conversation-Id"
+	contactIDHeader               = "X-Contact-Id"
 	attributionSourceHeader       = "X-Attribution-Source"
 	attributionAdIDHeader         = "X-Attribution-Ad-Id"
 	attributionClickedAtHeader    = "X-Attribution-Clicked-At"
@@ -113,8 +114,11 @@ func customerOrigin(req *mcp.CallToolRequest) *dto.OriginRequest {
 		attribution.CampaignID == nil && attribution.CampaignName == nil {
 		attribution = nil
 	}
-	origin := &dto.OriginRequest{ChannelID: optional(channelIDHeader), ConversationID: optional(conversationIDHeader), Attribution: attribution}
-	if origin.ChannelID == nil && origin.ConversationID == nil && origin.Attribution == nil {
+	origin := &dto.OriginRequest{
+		ChannelID: optional(channelIDHeader), ConversationID: optional(conversationIDHeader),
+		MarketingContactID: optional(contactIDHeader), Attribution: attribution,
+	}
+	if origin.ChannelID == nil && origin.ConversationID == nil && origin.MarketingContactID == nil && origin.Attribution == nil {
 		return nil
 	}
 	return origin

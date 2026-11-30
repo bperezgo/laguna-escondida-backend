@@ -109,25 +109,13 @@ func TestReservationService_Live_NothingIsToldWhenTheChangeFails(t *testing.T) {
 	})
 }
 
-func TestReservationService_Live_AVisitReachesTheScreens(t *testing.T) {
-	dinner := storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0))
-	f, _ := visitedFixture(t, crmAt(t, 8, 22, 15), dinner)
-
-	_, err := f.service.MarkVisited(crmContext())
-
-	require.NoError(t, err)
-	assert.Equal(t, []dto.ReservationStatus{dto.ReservationStatusVisited}, f.live.statuses())
-}
-
 func TestReservationService_Live_ALostVisitRaceTellsNothing(t *testing.T) {
 	f := newReservationFixture(t, crmAt(t, 8, 23, 0))
-	f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return([]*dto.Reservation{
-		storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)),
-	}, nil).Once()
+	f.repo.EXPECT().FindByID(mock.Anything, "r1").Return(storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)), nil).Once()
 	f.repo.EXPECT().Update(mock.Anything, mock.Anything, dto.ReservationStatusConfirmed).Return(domainError.ErrReservationTransition).Once()
 
-	_, err := f.service.MarkVisited(crmContext())
+	_, err := f.service.MarkVisited(crmContext(), "r1")
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, domainError.ErrReservationTransition)
 	assert.Empty(t, f.live.changes)
 }

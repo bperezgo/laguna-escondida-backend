@@ -73,11 +73,9 @@ type Reservation struct {
 	DeclineReason *string                   `json:"decline_reason,omitempty"`
 	CancelledBy   *ReservationCancelledBy   `json:"cancelled_by,omitempty"`
 	VisitedAt     *time.Time                `json:"visited_at,omitempty"`
-	// FeedbackRequested is read-only: set by the repository from feedback_requests.
-	FeedbackRequested bool      `json:"feedback_requested"`
-	Origin            Origin    `json:"origin"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	Origin        Origin                    `json:"origin"`
+	CreatedAt     time.Time                 `json:"created_at"`
+	UpdatedAt     time.Time                 `json:"updated_at"`
 }
 
 // CreateReservationRequest: StartsAt is RFC 3339 with an offset, kept a string so a bad value

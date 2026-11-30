@@ -130,6 +130,15 @@ func (h *ReservationHandler) NoShowHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+func (h *ReservationHandler) VisitedHandler(c *gin.Context) {
+	result, err := h.reservations.MarkVisited(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		respondCRMError(c, "marking reservation visited", err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 type ContactHandler struct {
 	contacts *service.ContactService
 }
@@ -162,46 +171,6 @@ func (h *ContactHandler) GetHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-type FeedbackHandler struct {
-	feedback *service.FeedbackService
-}
-
-func NewFeedbackHandler(feedback *service.FeedbackService) *FeedbackHandler {
-	return &FeedbackHandler{feedback: feedback}
-}
-
-func (h *FeedbackHandler) ListHandler(c *gin.Context) {
-	needsAttention := false
-	if raw := c.Query("needs_attention"); raw != "" {
-		parsed, err := strconv.ParseBool(raw)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "needs_attention must be true or false"})
-			return
-		}
-		needsAttention = parsed
-	}
-	result, err := h.feedback.List(c.Request.Context(), dto.FeedbackListQuery{From: c.Query("from"), To: c.Query("to"), NeedsAttention: needsAttention})
-	if err != nil {
-		respondCRMError(c, "listing feedback", err)
-		return
-	}
-	c.JSON(http.StatusOK, result)
-}
-
-func (h *FeedbackHandler) RecordHandler(c *gin.Context) {
-	var req dto.RecordFeedbackRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-	result, err := h.feedback.Record(c.Request.Context(), &req)
-	if err != nil {
-		respondCRMError(c, "recording feedback", err)
-		return
-	}
-	c.JSON(http.StatusOK, result)
-}
-
 func callerRoles(c *gin.Context) []int {
 	roleIDs, _ := c.Get("role_ids")
 	roles, _ := roleIDs.([]int)
@@ -227,8 +196,6 @@ func respondCRMError(c *gin.Context, action string, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "reservation not found", "code": "RESERVATION_NOT_FOUND"})
 	case errors.Is(err, domainError.ErrContactNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "contact not found", "code": "CONTACT_NOT_FOUND"})
-	case errors.Is(err, domainError.ErrNoVisitAwaitingFeedback):
-		c.JSON(http.StatusNotFound, gin.H{"error": "no visit awaiting feedback", "code": "NO_VISIT_AWAITING_FEEDBACK"})
 	default:
 		log.Printf("Error %s: %v", action, err)
 		RespondError(c, err)

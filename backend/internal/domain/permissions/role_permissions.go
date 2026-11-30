@@ -91,8 +91,8 @@ var RolePermissions = map[int][]Permission{
 		NotificationChannelsRead,
 		// Ordering - full access
 		OrderingRead, OrderingPause, OrderingManage,
-		// Reservations and feedback - manage, never create requests on the agent's behalf
-		ReservationsRead, ReservationsManage, FeedbackRead, SettingsFeedbackUpdate, SettingsReservationsUpdate,
+		// Reservations - manage, never create requests on the agent's behalf
+		ReservationsRead, ReservationsManage, SettingsReservationsUpdate,
 		// Edge appliance - the box usually runs logged in as a manager
 		EdgeUpdate,
 		// SSE - can receive real-time updates
@@ -126,7 +126,7 @@ var RolePermissions = map[int][]Permission{
 	// the catalog or a reservation's confirmation.
 	RoleAgent: {
 		ProductsRead, OrdersRead, OrdersCreate, OrdersUpdate, OrdersDelete, OrderingRead,
-		ReservationsRead, ReservationsCreate, FeedbackCreate,
+		ReservationsRead, ReservationsCreate,
 	},
 	RoleCourier: {DeliveriesCarry},
 }

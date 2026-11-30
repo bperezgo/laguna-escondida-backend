@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Reservation } from "../../types/reservation.ts";
 import {
   actionsFor,
+  attendanceOverdue,
   applyChange,
   applyActiveChange,
   applyPendingChange,
@@ -13,6 +14,7 @@ import {
   shiftDay,
   startsAtInZone,
   summarize,
+  whatsappLink,
 } from "./reservations.ts";
 
 const reservation = (overrides: Partial<Reservation>): Reservation => ({
@@ -25,7 +27,6 @@ const reservation = (overrides: Partial<Reservation>): Reservation => ({
   starts_at: "2026-11-10T01:00:00Z",
   source: "whatsapp",
   status: "requested",
-  feedback_requested: false,
   origin: {},
   created_at: "2026-11-09T15:00:00Z",
   updated_at: "2026-11-09T15:00:00Z",
@@ -131,18 +132,46 @@ test("a request is overdue once its time has come", () => {
 });
 
 test("staff actions follow the lifecycle", () => {
-  const before = new Date("2026-11-10T00:00:00Z").getTime();
+  // The reservation starts at 01:00Z.
+  const farBefore = new Date("2026-11-09T22:00:00Z").getTime();
+  const within60 = new Date("2026-11-10T00:30:00Z").getTime();
   const after = new Date("2026-11-10T01:30:00Z").getTime();
 
-  assert.deepEqual(actionsFor(reservation({}), before), ["confirm", "decline", "cancel"]);
-  assert.deepEqual(actionsFor(reservation({}), after), ["confirm", "no-show"]);
-  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), before), ["cancel"]);
-  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), after), ["no-show", "cancel"]);
+  assert.deepEqual(actionsFor(reservation({}), farBefore), ["confirm", "decline", "cancel"]);
+  assert.deepEqual(actionsFor(reservation({}), within60), ["confirm", "visited", "decline", "cancel"]);
+  assert.deepEqual(actionsFor(reservation({}), after), ["visited", "no-show"]);
+  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), farBefore), ["cancel"]);
+  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), within60), ["visited", "cancel"]);
+  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), after), ["visited", "no-show", "cancel"]);
   assert.deepEqual(actionsFor(reservation({ status: "visited" }), after), ["no-show"]);
-  assert.deepEqual(actionsFor(reservation({ status: "visited", feedback_requested: true }), after), []);
-  for (const status of ["declined", "cancelled", "no_show"] as const) {
+  assert.deepEqual(actionsFor(reservation({ status: "no_show" }), after), ["visited"]);
+  for (const status of ["declined", "cancelled"] as const) {
     assert.deepEqual(actionsFor(reservation({ status }), after), [], status);
   }
+});
+
+test("the visit window opens exactly 60 minutes before the start", () => {
+  const open = new Date("2026-11-10T00:00:00Z").getTime();
+
+  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), open - 1), ["cancel"]);
+  assert.deepEqual(actionsFor(reservation({ status: "confirmed" }), open), ["visited", "cancel"]);
+});
+
+test("last night's table nobody marked is awaiting attendance", () => {
+  const start = new Date("2026-11-10T01:00:00Z").getTime();
+  const minutes = (n: number) => start + n * 60_000;
+
+  assert.equal(attendanceOverdue(reservation({ status: "confirmed" }), minutes(121)), true);
+  assert.equal(attendanceOverdue(reservation({ status: "confirmed" }), minutes(119)), false);
+  assert.equal(attendanceOverdue(reservation({ status: "confirmed" }), minutes(120)), false);
+  assert.equal(attendanceOverdue(reservation({}), minutes(121)), true);
+  for (const status of ["visited", "no_show", "declined", "cancelled"] as const) {
+    assert.equal(attendanceOverdue(reservation({ status }), minutes(600)), false, status);
+  }
+});
+
+test("whatsappLink keeps only digits", () => {
+  assert.equal(whatsappLink("+573005551234"), "https://wa.me/573005551234");
 });
 
 test("the day's summary counts open reservations and expected guests", () => {

@@ -69,6 +69,7 @@ func newDeliveryFeeColumns(f dto.OrderFulfillment) DeliveryFeeColumns {
 type OriginColumns struct {
 	ChannelID               *string    `gorm:"column:channel_id"`
 	ConversationID          *string    `gorm:"column:conversation_id"`
+	MarketingContactID      *string    `gorm:"column:marketing_contact_id"`
 	AttributionSource       *string    `gorm:"column:attribution_source"`
 	AttributionAdID         *string    `gorm:"column:attribution_ad_id"`
 	AttributionClickedAt    *time.Time `gorm:"column:attribution_clicked_at"`
@@ -80,7 +81,7 @@ func newOriginColumns(origin *dto.Origin) OriginColumns {
 	if origin == nil {
 		return OriginColumns{}
 	}
-	columns := OriginColumns{ChannelID: origin.ChannelID, ConversationID: origin.ConversationID}
+	columns := OriginColumns{ChannelID: origin.ChannelID, ConversationID: origin.ConversationID, MarketingContactID: origin.MarketingContactID}
 	if a := origin.Attribution; a != nil {
 		columns.AttributionSource, columns.AttributionAdID, columns.AttributionClickedAt = a.Source, a.AdID, a.ClickedAt
 		columns.AttributionCampaignID, columns.AttributionCampaignName = a.CampaignID, a.CampaignName
@@ -97,10 +98,10 @@ func (c OriginColumns) toDTO() *dto.Origin {
 		attribution.CampaignID == nil && attribution.CampaignName == nil {
 		attribution = nil
 	}
-	if c.ChannelID == nil && c.ConversationID == nil && attribution == nil {
+	if c.ChannelID == nil && c.ConversationID == nil && c.MarketingContactID == nil && attribution == nil {
 		return nil
 	}
-	return &dto.Origin{ChannelID: c.ChannelID, ConversationID: c.ConversationID, Attribution: attribution}
+	return &dto.Origin{ChannelID: c.ChannelID, ConversationID: c.ConversationID, MarketingContactID: c.MarketingContactID, Attribution: attribution}
 }
 
 func (openBillModel) TableName() string {
@@ -152,6 +153,7 @@ const fulfillmentColumns = `
 			open_bills.delivery_fee_ico_rate,
 			open_bills.channel_id,
 			open_bills.conversation_id,
+			open_bills.marketing_contact_id,
 			open_bills.attribution_source,
 			open_bills.attribution_ad_id,
 			open_bills.attribution_clicked_at,

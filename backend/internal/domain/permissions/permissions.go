@@ -156,15 +156,8 @@ const (
 	ReservationsManage Permission = "reservations:manage"
 )
 
-// Feedback permissions
-const (
-	FeedbackRead   Permission = "feedback:read"
-	FeedbackCreate Permission = "feedback:create"
-)
-
 // Settings permissions for sections other than ordering.
 const (
-	SettingsFeedbackUpdate     Permission = "settings:feedback:update"
 	SettingsReservationsUpdate Permission = "settings:reservations:update"
 )
 
@@ -235,8 +228,6 @@ func AllPermissions() []Permission {
 		OrderingRead, OrderingPause, OrderingManage,
 		// Reservations
 		ReservationsRead, ReservationsCreate, ReservationsManage,
-		// Feedback
-		FeedbackRead, FeedbackCreate, SettingsFeedbackUpdate,
 		// Reservation settings
 		SettingsReservationsUpdate,
 		// Edge appliance

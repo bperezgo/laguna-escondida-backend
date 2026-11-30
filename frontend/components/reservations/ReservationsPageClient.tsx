@@ -7,7 +7,6 @@ import { Badge, Button, Modal, Textarea } from "@/components/ui";
 import type { BadgeTone } from "@/components/ui";
 import { ApiError } from "@/lib/api/config";
 import { reservationsApi } from "@/lib/api/reservations";
-import { whatsappLink } from "@/lib/feedback/feedback";
 import { formatDate, formatSettings, formatTime, inBusinessTimeZone, todayInBusinessTz } from "@/lib/format";
 import { useNow } from "@/lib/kitchen/useNow";
 import { PERMISSIONS, usePermissions } from "@/lib/permissions";
@@ -20,6 +19,7 @@ import {
   applyActiveChange,
   applyChange,
   applyPendingChange,
+  attendanceOverdue,
   businessDayOf,
   isOverdue,
   matchesFilter,
@@ -27,6 +27,7 @@ import {
   sortReservations,
   startsAtInZone,
   summarize,
+  whatsappLink,
   type StatusFilter,
 } from "@/lib/reservations/reservations";
 import type { Reservation, ReservationAction, ReservationStatus } from "@/types/reservation";
@@ -47,6 +48,7 @@ const ACTION_LABEL: Record<ReservationAction, string> = {
   confirm: "Confirmar",
   decline: "Rechazar",
   cancel: "Cancelar",
+  visited: "Llegó",
   "no-show": "No llegó",
 };
 
@@ -71,7 +73,7 @@ const FRESH_MS = 8000;
 
 interface PendingAction {
   reservation: Reservation;
-  action: Exclude<ReservationAction, "confirm">;
+  action: Exclude<ReservationAction, "confirm" | "visited">;
 }
 
 function dayLabel(day: string, today: string): string {
@@ -85,11 +87,6 @@ function dayLabel(day: string, today: string): string {
   if (day === shiftDay(today, 1)) return `Mañana, ${date}`;
   if (day === shiftDay(today, -1)) return `Ayer, ${date}`;
   return date;
-}
-
-// On a request whose time has passed, confirming records that the guest came.
-function actionLabel(reservation: Reservation, action: ReservationAction, now: number): string {
-  return action === "confirm" && isOverdue(reservation, now) ? "Llegó" : ACTION_LABEL[action];
 }
 
 function queueDayLabel(day: string, today: string): string {
@@ -330,7 +327,7 @@ export default function ReservationsPageClient({
   };
 
   const onAction = (reservation: Reservation, action: ReservationAction) => {
-    if (action === "confirm") {
+    if (action === "confirm" || action === "visited") {
       void run(reservation, action);
       return;
     }
@@ -363,7 +360,7 @@ export default function ReservationsPageClient({
     const reservationDay = businessDayOf(reservation.starts_at);
     const busy = busyId === reservation.id;
     const late = isOverdue(reservation, now);
-    const actions: ReservationAction[] = late ? ["confirm", "no-show"] : ["confirm", "decline"];
+    const actions = actionsFor(reservation, now);
     return (
       <li
         key={reservation.id}
@@ -396,11 +393,11 @@ export default function ReservationsPageClient({
             <Button
               key={action}
               size="sm"
-              variant={action === "confirm" ? "primary" : action === "no-show" ? "danger" : "secondary"}
+              variant={action === "confirm" || action === "visited" ? "primary" : action === "no-show" ? "danger" : "secondary"}
               disabled={busy}
               onClick={() => onAction(reservation, action)}
             >
-              {busy && action === "confirm" ? "Guardando…" : actionLabel(reservation, action, now)}
+              {busy && (action === "confirm" || action === "visited") ? "Guardando…" : ACTION_LABEL[action]}
             </Button>
           ))}
         </div>
@@ -440,6 +437,7 @@ export default function ReservationsPageClient({
           <div className={styles.nameRow}>
             <span className={styles.name}>{reservation.name}</span>
             <Badge tone={STATUS_TONE[reservation.status]}>{STATUS_LABEL[reservation.status]}</Badge>
+            {attendanceOverdue(reservation, now) && <Badge tone="warning">Falta marcar asistencia</Badge>}
             {reservation.origin.attribution?.ad_id && (
               <Badge tone="info" dot={false}>
                 Anuncio
@@ -463,11 +461,11 @@ export default function ReservationsPageClient({
               <Button
                 key={action}
                 size="sm"
-                variant={action === "confirm" ? "primary" : action === "no-show" ? "danger" : "secondary"}
+                variant={action === "confirm" || action === "visited" ? "primary" : action === "no-show" ? "danger" : "secondary"}
                 disabled={busy}
                 onClick={() => onAction(reservation, action)}
               >
-                {busy && action === "confirm" ? "Guardando…" : actionLabel(reservation, action, now)}
+                {busy && (action === "confirm" || action === "visited") ? "Guardando…" : ACTION_LABEL[action]}
               </Button>
             ))}
           </div>
@@ -718,7 +716,7 @@ export default function ReservationsPageClient({
             )}
             {pending.action === "no-show" && (
               <p style={{ margin: 0, color: "var(--color-text-secondary)" }}>
-                No se le pedirá su opinión ni recibe ningún mensaje. No se puede deshacer.
+                Marca que el cliente no llegó. Si fue un error, puedes marcar que llegó.
               </p>
             )}
           </div>

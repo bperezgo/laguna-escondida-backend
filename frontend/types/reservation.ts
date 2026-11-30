@@ -37,8 +37,6 @@ export interface Reservation {
   decline_reason?: string;
   cancelled_by?: "customer" | "staff";
   visited_at?: string;
-  /** Once true, a visited reservation can no longer be marked as a no-show. */
-  feedback_requested: boolean;
   origin: ReservationOrigin;
   created_at: string;
   updated_at: string;
@@ -49,7 +47,7 @@ export interface ReservationListResponse {
   total: number;
 }
 
-export type ReservationAction = "confirm" | "decline" | "cancel" | "no-show";
+export type ReservationAction = "confirm" | "decline" | "cancel" | "visited" | "no-show";
 
 /** What staff can create from the web; a whatsapp request only comes from the agent. */
 export interface CreateStaffReservationRequest {

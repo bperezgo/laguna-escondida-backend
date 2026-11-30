@@ -74,7 +74,7 @@ func TestReservationSettings_AnUnsavedSectionReadsTheDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, view.Reservations)
 
-	require.NoError(t, cloudDB.Exec(`UPDATE organizations SET settings = '{"feedback":{"review_link_enabled":true}}' WHERE id = ?`, r.orgID).Error)
+	require.NoError(t, cloudDB.Exec(`UPDATE organizations SET settings = '{"ordering":{"delivery":{"paused":false,"paused_reason":null,"schedule":[]},"takeaway":{"paused":false,"paused_reason":null,"schedule":[]}}}' WHERE id = ?`, r.orgID).Error)
 	view, err = repo.Get(tenant.WithOrg(context.Background(), r.orgID))
 	require.NoError(t, err)
 	assert.Equal(t, want, view.Reservations, "other sections saved, but not this one")
