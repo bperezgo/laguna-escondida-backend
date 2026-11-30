@@ -1,4 +1,4 @@
-// Package reservations drives reservations, contacts, feedback and the marketing outbox end to
+// Package reservations drives reservations, contacts and the marketing outbox end to
 // end through the real cloud assembly on Postgres.
 //
 //	RUN_ACCEPTANCE_TESTS=true go test ./test/acceptance/reservations/...

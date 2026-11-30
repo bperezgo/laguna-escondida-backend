@@ -19,6 +19,7 @@ type orderBody struct {
 	Type          string  `json:"type"`
 	OccurredAt    string  `json:"occurred_at"`
 	ChannelID     string  `json:"channel_id"`
+	ContactID     *string `json:"contact_id"`
 	OrderID       string  `json:"order_id"`
 	CustomerPhone string  `json:"customer_phone"`
 	Amount        *string `json:"amount,omitempty"`
@@ -31,6 +32,7 @@ type notificationBody struct {
 	OccurredAt     string          `json:"occurred_at"`
 	ChannelID      string          `json:"channel_id"`
 	ConversationID *string         `json:"conversation_id"`
+	ContactID      *string         `json:"contact_id"`
 	CustomerPhone  string          `json:"customer_phone"`
 	Data           json.RawMessage `json:"data"`
 }
@@ -67,14 +69,6 @@ type attendanceData struct {
 	PreviousStatus string `json:"previous_status"`
 }
 
-type feedbackRequestedData struct {
-	FeedbackRequestID string `json:"feedback_request_id"`
-	ReservationID     string `json:"reservation_id"`
-	Name              string `json:"name"`
-	StartsAt          string `json:"starts_at"`
-	ExpiresAt         string `json:"expires_at"`
-}
-
 // NewOrderEvent: amount and currency go only on order.paid.
 func NewOrderEvent(eventType dto.MarketingEventType, subject dto.MarketingOrderSubject, currency string, loc *time.Location) (*dto.MarketingEvent, error) {
 	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
@@ -86,6 +80,7 @@ func NewOrderEvent(eventType dto.MarketingEventType, subject dto.MarketingOrderS
 		Type:          string(eventType),
 		OccurredAt:    formatTime(subject.OccurredAt, loc),
 		ChannelID:     *subject.Origin.ChannelID,
+		ContactID:     subject.Origin.MarketingContactID,
 		OrderID:       subject.OrderID,
 		CustomerPhone: phoneDigits(*subject.CustomerPhone),
 	}
@@ -126,6 +121,7 @@ func NewOrderNotification(eventType dto.MarketingEventType, subject dto.Marketin
 		OccurredAt:     formatTime(subject.OccurredAt, loc),
 		ChannelID:      *subject.Origin.ChannelID,
 		ConversationID: subject.Origin.ConversationID,
+		ContactID:      subject.Origin.MarketingContactID,
 		CustomerPhone:  phoneDigits(*subject.CustomerPhone),
 		Data:           rawData,
 	}
@@ -166,6 +162,7 @@ func NewDeliveryNotification(eventType dto.MarketingEventType, subject dto.Marke
 		OccurredAt:     formatTime(subject.OccurredAt, loc),
 		ChannelID:      *subject.Origin.ChannelID,
 		ConversationID: subject.Origin.ConversationID,
+		ContactID:      subject.Origin.MarketingContactID,
 		CustomerPhone:  phoneDigits(*subject.CustomerPhone),
 		Data:           rawData,
 	}
@@ -204,18 +201,7 @@ func NewAttendanceEvent(eventType dto.MarketingEventType, r *dto.Reservation, pr
 	return newNotification(eventType, r, data, occurredAt, loc)
 }
 
-func NewFeedbackRequestedEvent(req *dto.FeedbackRequest, r *dto.Reservation, loc *time.Location) (*dto.MarketingEvent, error) {
-	data := feedbackRequestedData{
-		FeedbackRequestID: req.ID,
-		ReservationID:     r.ID,
-		Name:              r.Name,
-		StartsAt:          formatTime(r.StartsAt, loc),
-		ExpiresAt:         formatTime(req.ExpiresAt, loc),
-	}
-	return newNotification(dto.MarketingEventFeedbackRequested, r, data, req.RequestedAt, loc)
-}
-
-func newNotification[T reservationData | attendanceData | feedbackRequestedData](eventType dto.MarketingEventType, r *dto.Reservation, data T, occurredAt time.Time, loc *time.Location) (*dto.MarketingEvent, error) {
+func newNotification[T reservationData | attendanceData](eventType dto.MarketingEventType, r *dto.Reservation, data T, occurredAt time.Time, loc *time.Location) (*dto.MarketingEvent, error) {
 	if r.Origin.ChannelID == nil {
 		return nil, fmt.Errorf("reservation %s has no channel to report", r.ID)
 	}
@@ -230,6 +216,7 @@ func newNotification[T reservationData | attendanceData | feedbackRequestedData]
 		OccurredAt:     formatTime(occurredAt, loc),
 		ChannelID:      *r.Origin.ChannelID,
 		ConversationID: r.Origin.ConversationID,
+		ContactID:      r.Origin.MarketingContactID,
 		CustomerPhone:  phoneDigits(r.ContactPhone),
 		Data:           rawData,
 	}

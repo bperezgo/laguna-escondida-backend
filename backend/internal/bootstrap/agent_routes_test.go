@@ -74,8 +74,6 @@ var agentReachableRoutes = map[string]bool{
 	// reservations:create — cancelling then needs the guest's phone and finds only their reservations.
 	// POST /api/reservations refuses this probe's empty body: only a whatsapp request passes for the agent.
 	"POST /api/reservations/:id/cancel": true,
-	// feedback:create
-	"POST /api/feedback": true,
 }
 
 func fullRouter(mode config.Mode, jwtService *service.JWTService) *gin.Engine {
@@ -169,6 +167,23 @@ func TestAgentRole_ReachableRoutesExist(t *testing.T) {
 	for key := range agentReachableRoutes {
 		assert.True(t, registered[key], "%s is listed as agent-reachable but is not registered", key)
 	}
+}
+
+func TestRoutes_TheRemovedFeedbackRoutesAreNotRegistered(t *testing.T) {
+	for _, mode := range []config.Mode{config.ModeCloud, config.ModeEdge} {
+		for _, route := range fullRouter(mode, service.NewJWTService("test-secret", tenant.AnyOrganization())).Routes() {
+			assert.NotContains(t, route.Path, "/api/feedback", "%s %s", route.Method, route.Path)
+		}
+	}
+}
+
+func TestAgentRole_CannotMarkAVisit(t *testing.T) {
+	jwtService := service.NewJWTService("test-secret", tenant.AnyOrganization())
+	agent := tokenFor(t, jwtService, permissions.RoleAgent)
+
+	code := serve(t, config.ModeCloud, jwtService, agent, http.MethodPost, "/api/reservations/"+testReservationID+"/visited", "{}")
+
+	assert.Equal(t, http.StatusForbidden, code)
 }
 
 // noNodes registers no node, so every node-authenticated route answers 401.

@@ -47,7 +47,6 @@ var Routes = []RouteRule{
 	{Prefix: "/api/reservations", Feature: FeatureCustomerChannels},
 	{Prefix: "/api/sse/reservations", Feature: FeatureCustomerChannels, Exact: true},
 	{Prefix: "/api/contacts", Feature: FeatureCustomerChannels},
-	{Prefix: "/api/feedback", Feature: FeatureCustomerChannels},
 	{Prefix: "/api/delivery-zones", Feature: FeatureCustomerChannels},
 	{Prefix: "/api/deliveries", Feature: FeatureCustomerChannels},
 	{Prefix: "/api/notification-channels", Feature: FeatureCustomerChannels},

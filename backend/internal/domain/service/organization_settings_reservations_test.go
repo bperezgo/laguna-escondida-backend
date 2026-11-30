@@ -59,7 +59,6 @@ func TestOrganizationSettingsService_Reservations_EnabledWithoutACap(t *testing.
 	svc, repo, current := newReservationSettingsFixture(t, reservationSettingsDefaults())
 
 	_, err := svc.Update(context.Background(), &dto.UpdateOrganizationSettingsRequest{
-		Feedback:     &dto.FeedbackSettingsPatch{ReviewLinkEnabled: boolPtr(true)},
 		Reservations: &dto.ReservationSettingsPatch{AutoConfirmEnabled: boolPtr(true)},
 	})
 
@@ -67,7 +66,6 @@ func TestOrganizationSettingsService_Reservations_EnabledWithoutACap(t *testing.
 	require.ErrorAs(t, err, &validation)
 	assert.Equal(t, "reservations.daily_guest_cap", validation.Field)
 	assert.Equal(t, reservationSettingsDefaults(), *current)
-	repo.AssertNotCalled(t, "UpdateFeedback", mock.Anything, mock.Anything)
 	repo.AssertNotCalled(t, "UpdateReservations", mock.Anything, mock.Anything)
 }
 

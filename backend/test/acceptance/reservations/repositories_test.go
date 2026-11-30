@@ -2,7 +2,6 @@ package reservations
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
@@ -17,59 +16,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReservationRepository_TheJobQueries(t *testing.T) {
+func TestReservationRepository_AStaleStatusChangesNothing(t *testing.T) {
 	c := newCloud(t)
 	r := c.newRestaurant()
 	ctx := tenant.WithOrg(context.Background(), r.orgID)
 	repo := repository.NewReservationRepository(cloudDB)
-	whatsapp := c.agentReservation(r, "573005551234", "Ana", at(localDay(t, 1), 20, 0))
-	byPhone := c.staffReservation(r, "3005559876", "Luis", at(localDay(t, 1), 20, 0))
-	confirmed := c.withKey(r.managerKey, http.MethodPost, "/api/reservations/"+whatsapp.ID+"/confirm", nil)
-	require.Equal(t, http.StatusOK, confirmed.status)
-	startsAt := whatsapp.StartsAt
+	reservation := c.staffReservation(r, "3005559876", "Luis", at(localDay(t, 1), 20, 0))
 
-	due, err := repo.ListConfirmedStartedBefore(ctx, startsAt.Add(time.Minute))
+	current, err := repo.FindByID(ctx, reservation.ID)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{whatsapp.ID, byPhone.ID}, []string{due[0].ID, due[1].ID})
-	none, err := repo.ListConfirmedStartedBefore(ctx, startsAt)
-	require.NoError(t, err)
-	assert.Empty(t, none, "not yet past its start")
-
 	visitedAt := time.Now()
-	for _, id := range []string{whatsapp.ID, byPhone.ID} {
-		current, findErr := repo.FindByID(ctx, id)
-		require.NoError(t, findErr)
-		current.Status, current.VisitedAt = dto.ReservationStatusVisited, &visitedAt
-		require.NoError(t, repo.Update(ctx, current, dto.ReservationStatusConfirmed))
-		assert.ErrorIs(t, repo.Update(ctx, current, dto.ReservationStatusConfirmed), domainError.ErrReservationTransition, "a stale status changes nothing")
-	}
+	current.Status, current.VisitedAt = dto.ReservationStatusVisited, &visitedAt
+	require.NoError(t, repo.Update(ctx, current, dto.ReservationStatusConfirmed))
 
-	awaiting, err := repo.ListAwaitingFeedback(ctx, visitedAt.Add(-time.Hour))
-	require.NoError(t, err)
-	require.Len(t, awaiting, 1, "only the visit that came through a channel")
-	assert.Equal(t, whatsapp.ID, awaiting[0].ID)
-	stale, err := repo.ListAwaitingFeedback(ctx, visitedAt.Add(time.Hour))
-	require.NoError(t, err)
-	assert.Empty(t, stale, "visited before the window")
-
-	feedback := repository.NewFeedbackRepository(cloudDB)
-	request := &dto.FeedbackRequest{ID: uuid.NewString(), ReservationID: whatsapp.ID, ContactID: whatsapp.ContactID, RequestedAt: time.Now(), ExpiresAt: time.Now().Add(7 * 24 * time.Hour)}
-	require.NoError(t, feedback.CreateRequest(ctx, request))
-	request.ID = uuid.NewString()
-	assert.ErrorIs(t, feedback.CreateRequest(ctx, request), domainError.ErrFeedbackRequestExists, "one request per reservation")
-
-	afterRequest, err := repo.ListAwaitingFeedback(ctx, visitedAt.Add(-time.Hour))
-	require.NoError(t, err)
-	assert.Empty(t, afterRequest)
-	read, err := repo.FindByID(ctx, whatsapp.ID)
-	require.NoError(t, err)
-	assert.True(t, read.FeedbackRequested)
-
-	open, err := feedback.FindLatestOpenRequest(ctx, guestPhone, time.Now())
-	require.NoError(t, err)
-	assert.Equal(t, whatsapp.ID, open.ReservationID)
-	_, err = feedback.FindLatestOpenRequest(ctx, guestPhone, time.Now().Add(8*24*time.Hour))
-	assert.ErrorIs(t, err, domainError.ErrNoVisitAwaitingFeedback, "closed after 7 days")
+	assert.ErrorIs(t, repo.Update(ctx, current, dto.ReservationStatusConfirmed), domainError.ErrReservationTransition)
 }
 
 func TestMarketingEventOutbox_ClaimSettleAndOrgScope(t *testing.T) {

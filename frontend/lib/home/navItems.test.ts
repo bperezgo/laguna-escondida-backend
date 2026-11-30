@@ -6,9 +6,9 @@ import { showApiKeysCard } from "../settings/apiKeys.ts";
 
 const everything = () => true;
 const hrefs = (items: { href: string }[]) => items.map((i) => i.href);
-const gated = ["/invoices", "/support-documents", "/reservations", "/feedback", "/deliveries", "/my-deliveries"];
+const gated = ["/invoices", "/support-documents", "/reservations", "/deliveries", "/my-deliveries"];
 
-test("a starter admin sees no invoices, support documents, reservations, feedback or deliveries", () => {
+test("a starter admin sees no invoices, support documents, reservations or deliveries", () => {
   const shown = hrefs(visibleNavItems({ hasPermission: everything, plan: "starter", isEdge: false, isAdmin: true }));
   for (const href of gated) assert.ok(!shown.includes(href), href);
   for (const href of ["/orders", "/products", "/stock", "/users", "/ajustes"]) assert.ok(shown.includes(href), href);

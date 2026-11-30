@@ -85,7 +85,7 @@ export const PLAN_CARDS: { plan: Plan; title: string; includes: string[] }[] = [
     includes: [
       "Todo lo del plan Facturación electrónica",
       "Reservas, domicilios y zonas de entrega",
-      "Opiniones de clientes y notificaciones",
+      "Notificaciones al personal",
       "Pagos con Wompi e integraciones",
       "Agentes y claves API",
     ],
@@ -97,7 +97,6 @@ export const PAGE_FEATURES: readonly [string, Feature][] = [
   ["/invoices", "einvoicing"],
   ["/support-documents", "einvoicing"],
   ["/reservations", "customer_channels"],
-  ["/feedback", "customer_channels"],
   ["/deliveries", "customer_channels"],
   ["/delivery-zones", "customer_channels"],
   ["/my-deliveries", "customer_channels"],

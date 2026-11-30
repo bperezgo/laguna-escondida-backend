@@ -222,11 +222,11 @@ func TestGetPermissionsForRoles_Agent(t *testing.T) {
 
 	assert.ElementsMatch(t, []Permission{
 		ProductsRead, OrdersRead, OrdersCreate, OrdersUpdate, OrdersDelete, OrderingRead,
-		ReservationsRead, ReservationsCreate, FeedbackCreate,
+		ReservationsRead, ReservationsCreate,
 	}, perms)
 	for _, forbidden := range []Permission{
 		OrdersPay, OrdersCompleteProduct, DeliveryZonesManage, DeliveryZonesRead, ProductsCreate, StockCreate,
-		ReservationsManage, FeedbackRead, SettingsFeedbackUpdate, SettingsReservationsUpdate,
+		ReservationsManage, SettingsReservationsUpdate,
 	} {
 		assert.NotContains(t, perms, forbidden)
 	}
@@ -270,19 +270,19 @@ func TestGetPermissionsForRoles_OrderingGrants(t *testing.T) {
 	}
 }
 
-func TestGetPermissionsForRoles_ReservationAndFeedbackGrants(t *testing.T) {
+func TestGetPermissionsForRoles_ReservationGrants(t *testing.T) {
 	tests := []struct {
 		name    string
 		roleID  int
 		granted []Permission
 		denied  []Permission
 	}{
-		{name: "admin", roleID: RoleAdmin, granted: []Permission{ReservationsRead, ReservationsCreate, ReservationsManage, FeedbackRead, FeedbackCreate, SettingsFeedbackUpdate, SettingsReservationsUpdate}},
-		{name: "manager", roleID: RoleManager, granted: []Permission{ReservationsRead, ReservationsManage, FeedbackRead, SettingsFeedbackUpdate, SettingsReservationsUpdate}, denied: []Permission{ReservationsCreate, FeedbackCreate}},
-		{name: "agent", roleID: RoleAgent, granted: []Permission{ReservationsRead, ReservationsCreate, FeedbackCreate}, denied: []Permission{ReservationsManage, FeedbackRead, SettingsFeedbackUpdate, SettingsReservationsUpdate}},
-		{name: "accountant", roleID: RoleAccountant, denied: []Permission{ReservationsRead, ReservationsManage, FeedbackRead, SettingsFeedbackUpdate, SettingsReservationsUpdate}},
-		{name: "server", roleID: RoleServer, denied: []Permission{ReservationsRead, ReservationsManage, FeedbackRead, SettingsReservationsUpdate}},
-		{name: "cooker", roleID: RoleCooker, denied: []Permission{ReservationsRead, ReservationsManage, FeedbackRead, SettingsReservationsUpdate}},
+		{name: "admin", roleID: RoleAdmin, granted: []Permission{ReservationsRead, ReservationsCreate, ReservationsManage, SettingsReservationsUpdate}},
+		{name: "manager", roleID: RoleManager, granted: []Permission{ReservationsRead, ReservationsManage, SettingsReservationsUpdate}, denied: []Permission{ReservationsCreate}},
+		{name: "agent", roleID: RoleAgent, granted: []Permission{ReservationsRead, ReservationsCreate}, denied: []Permission{ReservationsManage, SettingsReservationsUpdate}},
+		{name: "accountant", roleID: RoleAccountant, denied: []Permission{ReservationsRead, ReservationsManage, SettingsReservationsUpdate}},
+		{name: "server", roleID: RoleServer, denied: []Permission{ReservationsRead, ReservationsManage, SettingsReservationsUpdate}},
+		{name: "cooker", roleID: RoleCooker, denied: []Permission{ReservationsRead, ReservationsManage, SettingsReservationsUpdate}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

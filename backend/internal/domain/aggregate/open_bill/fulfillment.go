@@ -141,7 +141,7 @@ func restoreFee(f dto.OrderFulfillment) *dto.DeliveryFeeAmounts {
 
 // WithOrigin records where an agent order came from; an empty origin is no origin.
 func (f Fulfillment) WithOrigin(origin dto.Origin) Fulfillment {
-	if origin.ChannelID == nil && origin.ConversationID == nil && origin.Attribution == nil {
+	if origin.ChannelID == nil && origin.ConversationID == nil && origin.MarketingContactID == nil && origin.Attribution == nil {
 		f.origin = nil
 		return f
 	}

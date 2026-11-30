@@ -47,7 +47,6 @@ type MarketingEventRecorder interface {
 	// RecordReservationAttendance records reservation.visited or reservation.no_show with the status
 	// the reservation left; any other status records nothing.
 	RecordReservationAttendance(ctx context.Context, reservation *dto.Reservation, previous dto.ReservationStatus, at time.Time) error
-	RecordFeedbackRequested(ctx context.Context, request *dto.FeedbackRequest, reservation *dto.Reservation) error
 }
 
 // OrderOriginReader reads what the cloud already holds of an order before a peer's snapshot of it is applied.

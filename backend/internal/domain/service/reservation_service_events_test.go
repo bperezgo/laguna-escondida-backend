@@ -72,7 +72,7 @@ func TestReservationService_Create_StaffBookingPublishesConfirmedByStaff(t *test
 	now := crmAt(t, 8, 15, 0)
 	f := newReservationFixture(t, now)
 	publisher := mocks.NewMockEventPublisher(t)
-	withPublisher(f, crmSettings(t, dto.FeedbackSettings{}), publisher)
+	withPublisher(f, crmSettings(t), publisher)
 	f.acceptsCreate()
 	var got ports.DomainEvent
 	capture(publisher, "dto.ReservationConfirmed", &got)
@@ -91,7 +91,7 @@ func TestReservationService_Create_PublishErrorStoresNothing(t *testing.T) {
 	now := crmAt(t, 8, 15, 0)
 	f := newReservationFixture(t, now)
 	publisher := mocks.NewMockEventPublisher(t)
-	withPublisher(f, crmSettings(t, dto.FeedbackSettings{}), publisher)
+	withPublisher(f, crmSettings(t), publisher)
 	f.acceptsCreate()
 	publisher.EXPECT().Publish(mock.Anything, mock.Anything).Return(errors.New("db down")).Once()
 
@@ -105,7 +105,7 @@ func TestReservationService_Confirm_PublishesConfirmedByStaff(t *testing.T) {
 	now := crmAt(t, 8, 15, 0)
 	f := newReservationFixture(t, now)
 	publisher := mocks.NewMockEventPublisher(t)
-	withPublisher(f, crmSettings(t, dto.FeedbackSettings{}), publisher)
+	withPublisher(f, crmSettings(t), publisher)
 	stored := storedReservation(dto.ReservationStatusRequested, crmAt(t, 9, 20, 0))
 	f.holds(stored)
 	var got ports.DomainEvent
@@ -124,7 +124,7 @@ func TestReservationService_Decline_PublishesNothing(t *testing.T) {
 	now := crmAt(t, 8, 15, 0)
 	f := newReservationFixture(t, now)
 	publisher := mocks.NewMockEventPublisher(t)
-	withPublisher(f, crmSettings(t, dto.FeedbackSettings{}), publisher)
+	withPublisher(f, crmSettings(t), publisher)
 	stored := storedReservation(dto.ReservationStatusRequested, crmAt(t, 9, 20, 0))
 	f.holds(stored)
 

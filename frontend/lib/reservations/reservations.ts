@@ -113,21 +113,44 @@ function applyStatusChange(
   return sortReservations([...others, changed]);
 }
 
+/** How early staff can mark a guest as arrived; the backend refuses sooner. */
+const VISITABLE_BEFORE_MS = 60 * 60 * 1000;
+
+/** How long past its start a reservation can wait for staff to mark whether the guest came. */
+export const ATTENDANCE_OVERDUE_MS = 2 * 60 * 60 * 1000;
+
 /** What staff can do with a reservation now; mirrors the backend's lifecycle. */
 export function actionsFor(reservation: Reservation, now: number): ReservationAction[] {
-  const started = new Date(reservation.starts_at).getTime() <= now;
+  const start = new Date(reservation.starts_at).getTime();
+  const started = start <= now;
+  const near = start - VISITABLE_BEFORE_MS <= now;
   switch (reservation.status) {
     case "requested":
       // Once its time has come, a request is closed by what happened: the guest came or not.
-      return started ? ["confirm", "no-show"] : ["confirm", "decline", "cancel"];
+      if (started) return ["visited", "no-show"];
+      return near ? ["confirm", "visited", "decline", "cancel"] : ["confirm", "decline", "cancel"];
     case "confirmed":
       // Marking a no-show before the time would be a mistake the guest pays for.
-      return started ? ["no-show", "cancel"] : ["cancel"];
+      if (started) return ["visited", "no-show", "cancel"];
+      return near ? ["visited", "cancel"] : ["cancel"];
     case "visited":
-      return reservation.feedback_requested ? [] : ["no-show"];
+      return ["no-show"];
+    case "no_show":
+      return ["visited"];
     default:
       return [];
   }
+}
+
+/** A requested or confirmed reservation long past its start that nobody marked as visited or no-show. */
+export function attendanceOverdue(reservation: Reservation, now: number): boolean {
+  if (reservation.status !== "requested" && reservation.status !== "confirmed") return false;
+  return now - new Date(reservation.starts_at).getTime() > ATTENDANCE_OVERDUE_MS;
+}
+
+/** A wa.me link for an E.164 phone. */
+export function whatsappLink(phone: string): string {
+  return `https://wa.me/${phone.replace(/\D/g, "")}`;
 }
 
 /** A request whose time has come without an answer; changing it no longer messages the guest. */

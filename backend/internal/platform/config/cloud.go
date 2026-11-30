@@ -54,10 +54,6 @@ type Cloud struct {
 	MinEdgeVersion string
 	// NodeRefusalRetryAfter is the Retry-After on every node refusal; within the edge's [1m, 24h] clamp.
 	NodeRefusalRetryAfter time.Duration
-	// FeedbackRequestCron asks for feedback the morning after visits; ReservationVisitedCron marks
-	// confirmed reservations visited two hours after they start.
-	FeedbackRequestCron    string
-	ReservationVisitedCron string
 	// EdgeReleasesRepo ("owner/name") is the public GitHub repository the installer download reads.
 	EdgeReleasesRepo string
 	Signup           Signup
@@ -144,15 +140,6 @@ func LoadCloud() (*Cloud, error) {
 	if err != nil {
 		return nil, err
 	}
-	feedbackRequestCron := envOr("FEEDBACK_REQUEST_CRON", "5 * * * *")
-	if err = validateCronExpression("FEEDBACK_REQUEST_CRON", feedbackRequestCron); err != nil {
-		return nil, err
-	}
-	reservationVisitedCron := envOr("RESERVATION_VISITED_CRON", "*/15 * * * *")
-	if err = validateCronExpression("RESERVATION_VISITED_CRON", reservationVisitedCron); err != nil {
-		return nil, err
-	}
-
 	minEdgeVersion := os.Getenv("MIN_EDGE_VERSION")
 	if _, ok := buildinfo.ParseVersion(minEdgeVersion); minEdgeVersion != "" && !ok {
 		return nil, fmt.Errorf("invalid MIN_EDGE_VERSION %q: want vMAJOR.MINOR.PATCH", minEdgeVersion)
@@ -199,8 +186,6 @@ func LoadCloud() (*Cloud, error) {
 		Integrations:           integrations,
 		PaymentLinks:           paymentLinks,
 		TrustedProxies:         trustedProxies,
-		FeedbackRequestCron:    feedbackRequestCron,
-		ReservationVisitedCron: reservationVisitedCron,
 		EdgeReleasesRepo:       edgeReleasesRepo,
 		Signup:                 signup,
 		Billing:                billing,

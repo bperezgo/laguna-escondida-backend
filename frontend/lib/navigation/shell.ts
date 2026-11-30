@@ -33,7 +33,6 @@ const GROUPS: readonly { id: NavGroup; title: string }[] = [
   { id: "menu", title: "Menú" },
   { id: "inventario", title: "Inventario" },
   { id: "finanzas", title: "Finanzas" },
-  { id: "clientes", title: "Clientes" },
   { id: "ajustes", title: "Ajustes" },
 ];
 

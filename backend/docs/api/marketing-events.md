@@ -50,9 +50,8 @@ An organization has **one** secret: paste the same value on each of its channels
 | `reservation.confirmed` | Staff confirm a WhatsApp reservation before its `starts_at`             | `/backend/notifications` |
 | `reservation.declined`  | Staff decline it before its `starts_at`, with an optional `reason`      | `/backend/notifications` |
 | `reservation.cancelled` | The guest (through the agent) or staff cancel it before its `starts_at`; `cancelled_by` says which | `/backend/notifications` |
-| `reservation.visited`   | The job moves a confirmed reservation to `visited` two hours after `starts_at`; a **presumption** that the guest came, not a confirmation | `/backend/notifications` |
-| `reservation.no_show`   | Staff mark a reservation `no_show`, at any time, including after the job set it `visited` | `/backend/notifications` |
-| `feedback.requested`    | The morning-after job opens a feedback request                         | `/backend/notifications` |
+| `reservation.visited`   | Staff mark the guest as arrived ("Llegó"), from 60 minutes before `starts_at`, or correct a `no_show` | `/backend/notifications` |
+| `reservation.no_show`   | Staff mark a reservation `no_show`, at any time, including to correct a mistaken `visited` | `/backend/notifications` |
 | `order.ready`           | The kitchen finishes the last line of a paid agent **takeaway** order (once per order, even after an undo) | `/backend/notifications` |
 | `order.out_for_delivery`| An agent delivery order is set out for delivery: a courier claims it, or staff dispatch or re-dispatch it | `/backend/notifications` |
 | `order.delivered`       | An agent order is set delivered (a delivery handed over, or a takeaway picked up) | `/backend/notifications` |
@@ -70,6 +69,7 @@ marketing-app's existing ad-conversions contract. Unknown orders (ones the agent
 | `type`           | string | `order.paid` or `order.cancelled`                                |
 | `occurred_at`    | string | RFC 3339 with the organization's offset: when it was paid or voided |
 | `channel_id`     | string | The channel the order came through                               |
+| `contact_id`     | string \| null | Encargado's contact id, echoed from `X-Contact-Id`; `null` when unknown |
 | `order_id`       | string | The id the customer toolset returns                              |
 | `customer_phone` | string | E.164 digits without `+`                                         |
 | `amount`         | string | Decimal string of the amount paid. `order.paid` only             |
@@ -83,6 +83,7 @@ marketing-app's existing ad-conversions contract. Unknown orders (ones the agent
   "type": "order.paid",
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
+  "contact_id": null,
   "order_id": "019a0000-0000-7000-8000-0000000000d1",
   "customer_phone": "573005551234",
   "amount": "45000",
@@ -98,6 +99,7 @@ marketing-app's existing ad-conversions contract. Unknown orders (ones the agent
   "type": "order.cancelled",
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
+  "contact_id": null,
   "order_id": "019a0000-0000-7000-8000-0000000000d1",
   "customer_phone": "573005551234"
 }
@@ -114,6 +116,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
 | `occurred_at`     | string         | RFC 3339 with the organization's offset         |
 | `channel_id`      | string         | The channel to answer on                        |
 | `conversation_id` | string \| null | The marketing-app conversation, when known      |
+| `contact_id`      | string \| null | Encargado's contact id, echoed from `X-Contact-Id`; `null` when unknown |
 | `customer_phone`  | string         | E.164 digits without `+`                        |
 | `data`            | object         | Per type, below                                 |
 
@@ -128,6 +131,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "order_id": "019a0000-0000-7000-8000-0000000000d1",
@@ -146,6 +150,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "order_id": "019a0000-0000-7000-8000-0000000000d1"
@@ -164,6 +169,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "order_id": "019a0000-0000-7000-8000-0000000000d1",
@@ -182,6 +188,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T20:30:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "order_id": "019a0000-0000-7000-8000-0000000000d1",
@@ -204,6 +211,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T15:00:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "reservation_id": "r1",
@@ -224,6 +232,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T15:00:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "reservation_id": "r1",
@@ -245,6 +254,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-08T15:00:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": null,
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "reservation_id": "r1",
@@ -268,6 +278,7 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
   "occurred_at": "2026-11-10T09:30:00-05:00",
   "channel_id": "ch_1",
   "conversation_id": "conv_9",
+  "contact_id": null,
   "customer_phone": "573005551234",
   "data": {
     "reservation_id": "r1",
@@ -276,26 +287,6 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
     "starts_at": "2026-11-09T20:00:00-05:00",
     "status": "no_show",
     "previous_status": "visited"
-  }
-}
-```
-
-`data` for `feedback.requested`: `feedback_request_id`, `reservation_id`, `name`, `starts_at` of the visit, and `expires_at` of the request (7 days later). The guest answers through the agent's `record_my_feedback` tool.
-
-```json
-{
-  "event_id": "019a5f12-5d6e-7f01-a2b3-4c5d6e7f8091",
-  "type": "feedback.requested",
-  "occurred_at": "2026-11-09T11:05:00-05:00",
-  "channel_id": "ch_1",
-  "conversation_id": "conv_9",
-  "customer_phone": "573005551234",
-  "data": {
-    "feedback_request_id": "fr1",
-    "reservation_id": "r1",
-    "name": "Ana",
-    "starts_at": "2026-11-08T20:00:00-05:00",
-    "expires_at": "2026-11-16T11:05:00-05:00"
   }
 }
 ```
@@ -316,8 +307,6 @@ New in this contract. Each event is a message marketing-app sends the guest, so 
 | `MARKETING_APP_EVENTS_URL`           | No       | marketing-app's base URL, e.g. `https://marketing.example.com`. Unset: nothing is recorded or sent |
 | `INTEGRATION_SECRETS_KEY`            | Yes, to send events | Encrypts the organizations' integrations, where each signing secret lives. Unset: no organization records events |
 | `MARKETING_APP_EVENTS_SECRET_<SLUG>` | —        | **Ignored.** Startup warns once per variable still set, by name, never the value. The secret is the organization's `marketing_app` integration |
-| `RESERVATION_VISITED_CRON`           | No       | When confirmed reservations are marked visited; default `*/15 * * * *` |
-| `FEEDBACK_REQUEST_CRON`              | No       | When feedback requests are opened; default `5 * * * *` |
 
 At startup, while the URL is set, a warning names each active organization without a secret; its agent orders and reservations record no events until its admin generates one (Ajustes → Integraciones) or the operator puts one.
 

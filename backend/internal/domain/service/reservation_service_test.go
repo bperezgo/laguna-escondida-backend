@@ -38,7 +38,7 @@ func newReservationFixture(t *testing.T, now time.Time) *reservationFixture {
 		live:     &liveFeed{},
 		now:      now,
 	}
-	f.service = NewReservationService(f.repo, f.contacts, f.outbox, crmSettings(t, dto.FeedbackSettings{}),
+	f.service = NewReservationService(f.repo, f.contacts, f.outbox, crmSettings(t),
 		newRecordingEvents(t, f.outbox), f.live, "CO", discardLogger(), fixedClock(now))
 	return f
 }
@@ -225,6 +225,37 @@ func TestReservationService_Create_InvalidAttributionIsDroppedNotFatal(t *testin
 	}
 }
 
+func TestReservationService_Create_DropsAMalformedContactID(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	for name, value := range map[string]string{"an injection": "'; DROP TABLE contacts;--", "a long value": strings.Repeat("a", 300)} {
+		t.Run(name, func(t *testing.T) {
+			f := newReservationFixture(t, now)
+			f.acceptsCreate()
+			req := agentReservationRequest(now)
+			req.Origin.MarketingContactID = strPtr(value)
+
+			result, err := f.service.Create(crmContext(), req)
+
+			require.NoError(t, err, "the booking is never failed by the contact id")
+			assert.Nil(t, result.Origin.MarketingContactID)
+			assert.Equal(t, crmChannel, *result.Origin.ChannelID)
+		})
+	}
+}
+
+func TestReservationService_Create_KeepsAValidContactID(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	f.acceptsCreate()
+	req := agentReservationRequest(now)
+	req.Origin.MarketingContactID = strPtr("7f3a2b1c-0000-4000-8000-000000000001")
+
+	result, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, "7f3a2b1c-0000-4000-8000-000000000001", *result.Origin.MarketingContactID)
+}
+
 func TestReservationService_Create_AllAttributionInvalidLeavesNone(t *testing.T) {
 	now := crmAt(t, 8, 15, 0)
 	f := newReservationFixture(t, now)
@@ -298,14 +329,12 @@ var reservationActions = map[string]reservationAction{
 
 func TestReservationService_Transitions(t *testing.T) {
 	tests := []struct {
-		from              dto.ReservationStatus
-		feedbackRequested bool
-		allowed           []string
+		from    dto.ReservationStatus
+		allowed []string
 	}{
 		{from: dto.ReservationStatusRequested, allowed: []string{"confirm", "decline", "cancel"}},
 		{from: dto.ReservationStatusConfirmed, allowed: []string{"cancel", "no_show"}},
 		{from: dto.ReservationStatusVisited, allowed: []string{"no_show"}},
-		{from: dto.ReservationStatusVisited, feedbackRequested: true},
 		{from: dto.ReservationStatusDeclined},
 		{from: dto.ReservationStatusCancelled},
 		{from: dto.ReservationStatusNoShow},
@@ -317,14 +346,10 @@ func TestReservationService_Transitions(t *testing.T) {
 				allowed = allowed || a == action.name
 			}
 			name := string(tt.from) + " " + action.name
-			if tt.feedbackRequested {
-				name += " after feedback was requested"
-			}
 			t.Run(name, func(t *testing.T) {
 				now := crmAt(t, 8, 15, 0)
 				f := newReservationFixture(t, now)
 				current := storedReservation(tt.from, now.Add(24*time.Hour))
-				current.FeedbackRequested = tt.feedbackRequested
 				f.holds(current)
 
 				result, err := action.apply(f.service, crmContext(), current.ID)
@@ -496,7 +521,7 @@ func TestReservationService_Transitions_Failures(t *testing.T) {
 	})
 }
 
-func TestReservationService_CorrectingANoShowTheNextMorning(t *testing.T) {
+func TestReservationService_MarkNoShow_CorrectingANoShowTheNextMorning(t *testing.T) {
 	now := crmAt(t, 9, 8, 0)
 	f := newReservationFixture(t, now)
 	visitedAt := crmAt(t, 8, 22, 15)
@@ -657,60 +682,57 @@ func TestReservationService_List_EmptyAndFailing(t *testing.T) {
 	})
 }
 
-// visitedFixture stores reservations and answers ListConfirmedStartedBefore the way the repository does.
-func visitedFixture(t *testing.T, now time.Time, stored ...*dto.Reservation) (*reservationFixture, map[string]dto.ReservationStatus) {
+func TestReservationService_MarkVisited_AGuestArrives(t *testing.T) {
+	now := crmAt(t, 8, 19, 55)
 	f := newReservationFixture(t, now)
-	statuses := map[string]dto.ReservationStatus{}
-	f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, cutoff time.Time) ([]*dto.Reservation, error) {
-		var due []*dto.Reservation
-		for _, r := range stored {
-			if r.Status == dto.ReservationStatusConfirmed && r.StartsAt.Before(cutoff) {
-				due = append(due, r)
-			}
-		}
-		return due, nil
-	}).Once()
-	f.repo.EXPECT().Update(mock.Anything, mock.Anything, dto.ReservationStatusConfirmed).RunAndReturn(func(_ context.Context, r *dto.Reservation, _ dto.ReservationStatus) error {
-		statuses[r.ID] = r.Status
-		require.NotNil(t, r.VisitedAt)
-		return nil
-	}).Maybe()
-	return f, statuses
+	f.holds(storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)))
+
+	result, err := f.service.MarkVisited(crmContext(), "r1")
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationStatusVisited, result.Status)
+	require.NotNil(t, result.VisitedAt)
+	assert.True(t, result.VisitedAt.Equal(now))
+	assert.Equal(t, []dto.ReservationStatus{dto.ReservationStatusVisited}, f.live.statuses())
 }
 
-func TestReservationService_MarkVisited_TwoHoursAfterItStarts(t *testing.T) {
-	tests := []struct {
-		name        string
-		now         time.Time
-		wantVisited bool
-	}{
-		{name: "dinner at 8 pm, now 22:15", now: crmAt(t, 8, 22, 15), wantVisited: true},
-		{name: "dinner at 8 pm, now 21:59", now: crmAt(t, 8, 21, 59), wantVisited: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dinner := storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0))
-			f, statuses := visitedFixture(t, tt.now, dinner)
+func TestReservationService_MarkVisited_MarkedVisitedFarTooEarly(t *testing.T) {
+	f := newReservationFixture(t, crmAt(t, 8, 18, 30))
+	f.holds(storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)))
 
-			marked, err := f.service.MarkVisited(crmContext())
+	_, err := f.service.MarkVisited(crmContext(), "r1")
 
-			require.NoError(t, err)
-			if tt.wantVisited {
-				assert.Equal(t, 1, marked)
-				assert.Equal(t, dto.ReservationStatusVisited, statuses["r1"])
-				return
-			}
-			assert.Zero(t, marked)
-			assert.Empty(t, statuses)
-		})
-	}
+	var transition *domainError.ReservationTransitionError
+	require.ErrorAs(t, err, &transition)
+	assert.Nil(t, f.updated, "it stays confirmed")
+	assert.Empty(t, f.outbox.events())
 }
 
-func TestReservationService_MarkVisited_RecordsOneEventPerVisitedRow(t *testing.T) {
-	dinner := storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0))
-	f, _ := visitedFixture(t, crmAt(t, 8, 22, 15), dinner)
+func TestReservationService_MarkVisited_AWalkInOnAnUnconfirmedRequest(t *testing.T) {
+	f := newReservationFixture(t, crmAt(t, 8, 20, 10))
+	f.holds(storedReservation(dto.ReservationStatusRequested, crmAt(t, 8, 20, 0)))
 
-	_, err := f.service.MarkVisited(crmContext())
+	result, err := f.service.MarkVisited(crmContext(), "r1")
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationStatusVisited, result.Status)
+}
+
+func TestReservationService_MarkVisited_CorrectingAMistakenNoShow(t *testing.T) {
+	f := newReservationFixture(t, crmAt(t, 9, 8, 0))
+	f.holds(storedReservation(dto.ReservationStatusNoShow, crmAt(t, 8, 20, 0)))
+
+	result, err := f.service.MarkVisited(crmContext(), "r1")
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationStatusVisited, result.Status)
+}
+
+func TestReservationService_MarkVisited_RecordsTheAttendanceEvent(t *testing.T) {
+	f := newReservationFixture(t, crmAt(t, 8, 22, 15))
+	f.holds(storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)))
+
+	_, err := f.service.MarkVisited(crmContext(), "r1")
 
 	require.NoError(t, err)
 	events := f.outbox.events()
@@ -720,78 +742,16 @@ func TestReservationService_MarkVisited_RecordsOneEventPerVisitedRow(t *testing.
 	assert.Contains(t, string(events[0].Body), `"previous_status":"confirmed"`)
 }
 
-func TestReservationService_MarkVisited_SkippedRowRecordsNoEvent(t *testing.T) {
-	f := newReservationFixture(t, crmAt(t, 8, 23, 0))
-	f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return([]*dto.Reservation{
-		storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)),
-	}, nil).Once()
-	f.repo.EXPECT().Update(mock.Anything, mock.Anything, dto.ReservationStatusConfirmed).Return(domainError.ErrReservationTransition).Once()
-
-	_, err := f.service.MarkVisited(crmContext())
-
-	require.NoError(t, err)
-	assert.Empty(t, f.outbox.events())
-}
-
 func TestReservationService_MarkVisited_FailedEventRollsBackTheChange(t *testing.T) {
 	f := newReservationFixture(t, crmAt(t, 8, 23, 0))
 	f.outbox.appendErr = errors.New("outbox down")
-	f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return([]*dto.Reservation{
-		storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)),
-	}, nil).Once()
-	f.repo.EXPECT().Update(mock.Anything, mock.Anything, dto.ReservationStatusConfirmed).Return(nil).Once()
+	f.holds(storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)))
 
-	marked, err := f.service.MarkVisited(crmContext())
+	_, err := f.service.MarkVisited(crmContext(), "r1")
 
 	require.Error(t, err)
-	assert.Zero(t, marked)
 	assert.Empty(t, f.outbox.events())
 	assert.Empty(t, f.live.statuses(), "staff screens hear nothing about a rolled-back change")
-}
-
-func TestReservationService_MarkVisited_LeavesARequestAlone(t *testing.T) {
-	never := storedReservation(dto.ReservationStatusRequested, crmAt(t, 8, 20, 0))
-	f, statuses := visitedFixture(t, crmAt(t, 8, 23, 0), never)
-
-	marked, err := f.service.MarkVisited(crmContext())
-
-	require.NoError(t, err)
-	assert.Zero(t, marked)
-	assert.Empty(t, statuses)
-	assert.Empty(t, f.outbox.events())
-}
-
-func TestReservationService_MarkVisited_SkipsWhatStaffChangedMeanwhile(t *testing.T) {
-	f := newReservationFixture(t, crmAt(t, 8, 23, 0))
-	f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return([]*dto.Reservation{
-		storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)),
-		// A stale row the repository should not return; the aggregate still refuses it.
-		storedReservation(dto.ReservationStatusCancelled, crmAt(t, 8, 20, 0)),
-	}, nil).Once()
-	f.repo.EXPECT().Update(mock.Anything, mock.Anything, dto.ReservationStatusConfirmed).Return(domainError.ErrReservationTransition).Once()
-
-	marked, err := f.service.MarkVisited(crmContext())
-
-	require.NoError(t, err)
-	assert.Zero(t, marked)
-}
-
-func TestReservationService_MarkVisited_Failures(t *testing.T) {
-	t.Run("list", func(t *testing.T) {
-		f := newReservationFixture(t, crmAt(t, 8, 23, 0))
-		f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return(nil, errors.New("db down")).Once()
-		_, err := f.service.MarkVisited(crmContext())
-		require.ErrorIs(t, err, domainError.ErrReservationOperation)
-	})
-	t.Run("update", func(t *testing.T) {
-		f := newReservationFixture(t, crmAt(t, 8, 23, 0))
-		f.repo.EXPECT().ListConfirmedStartedBefore(mock.Anything, mock.Anything).Return([]*dto.Reservation{
-			storedReservation(dto.ReservationStatusConfirmed, crmAt(t, 8, 20, 0)),
-		}, nil).Once()
-		f.repo.EXPECT().Update(mock.Anything, mock.Anything, mock.Anything).Return(errors.New("db down")).Once()
-		_, err := f.service.MarkVisited(crmContext())
-		require.ErrorIs(t, err, domainError.ErrReservationOperation)
-	})
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }

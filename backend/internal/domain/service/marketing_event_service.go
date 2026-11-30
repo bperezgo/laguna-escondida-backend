@@ -109,21 +109,6 @@ func (s *MarketingEventService) RecordReservationCreated(ctx context.Context, re
 	return s.RecordReservation(ctx, reservation, at)
 }
 
-func (s *MarketingEventService) RecordFeedbackRequested(ctx context.Context, request *dto.FeedbackRequest, reservation *dto.Reservation) error {
-	if reservation.Origin.ChannelID == nil {
-		return nil
-	}
-	_, loc, ok, err := s.organization(ctx)
-	if err != nil || !ok {
-		return err
-	}
-	event, err := marketingEvent.NewFeedbackRequestedEvent(request, reservation, loc)
-	if err != nil {
-		return fmt.Errorf("%w: %w", domainError.ErrMarketingEventRecordError, err)
-	}
-	return s.append(ctx, event)
-}
-
 // organization reports ok=false when events are off for the context's organization.
 func (s *MarketingEventService) organization(ctx context.Context) (*dto.Organization, *time.Location, bool, error) {
 	if !s.enabled {

@@ -29,9 +29,9 @@ func callerHeaders(extra map[string]string) map[string]string {
 	return headers
 }
 
-// reservationBackend answers the reservation and feedback endpoints from a fixed store. A create for
+// reservationBackend answers the reservation endpoints from a fixed store. A create for
 // at most 4 comes back confirmed, as a policy would; any other is requested with auto-confirm off.
-func reservationBackend(t *testing.T, stored []*dto.Reservation, feedback func(w http.ResponseWriter, b *fakeBackend)) *fakeBackend {
+func reservationBackend(t *testing.T, stored []*dto.Reservation) *fakeBackend {
 	b := newFakeBackend(t)
 	b.override = func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
@@ -66,8 +66,6 @@ func reservationBackend(t *testing.T, stored []*dto.Reservation, feedback func(w
 				}
 			}
 			b.writeJSON(w, http.StatusNotFound, map[string]string{"error": "reservation not found"})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/feedback":
-			feedback(w, b)
 		default:
 			return false
 		}
@@ -77,7 +75,7 @@ func reservationBackend(t *testing.T, stored []*dto.Reservation, feedback func(w
 }
 
 func TestCreateMyReservation_BookingForSixAtEight(t *testing.T) {
-	backend := reservationBackend(t, nil, nil)
+	backend := reservationBackend(t, nil)
 	cs := connectCustomer(t, backend, callerHeaders(map[string]string{
 		channelIDHeader: "ch_1", conversationIDHeader: "conv_9",
 		attributionSourceHeader: "meta_ctwa", attributionAdIDHeader: "120210000000001", attributionClickedAtHeader: "2026-11-08T14:00:00Z",
@@ -111,8 +109,25 @@ func TestCreateMyReservation_BookingForSixAtEight(t *testing.T) {
 	}
 }
 
+const testContactID = "7f3a2b1c-0000-4000-8000-000000000001"
+
+func TestCreateMyReservation_CarriesTheContactID(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, callerHeaders(map[string]string{channelIDHeader: "ch_1", contactIDHeader: testContactID}))
+	tomorrow := time.Now().Add(24 * time.Hour).Truncate(time.Hour).Format(time.RFC3339)
+
+	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": tomorrow})
+
+	require.False(t, isErr, text)
+	var sent dto.CreateReservationRequest
+	require.NoError(t, json.Unmarshal(backend.requestsTo(http.MethodPost, "/api/reservations")[0].Body, &sent))
+	require.NotNil(t, sent.Origin)
+	assert.Equal(t, testContactID, *sent.Origin.MarketingContactID)
+	assert.NotContains(t, text, testContactID)
+}
+
 func TestCreateMyReservation_ATableThePolicyConfirms(t *testing.T) {
-	backend := reservationBackend(t, nil, nil)
+	backend := reservationBackend(t, nil)
 	cs := connectCustomer(t, backend, callerHeaders(map[string]string{channelIDHeader: "ch_1"}))
 	now := time.Now()
 	noon := time.Date(now.Year(), now.Month(), now.Day()+1, 12, 0, 0, 0, now.Location()).Format(time.RFC3339)
@@ -127,7 +142,7 @@ func TestCreateMyReservation_ATableThePolicyConfirms(t *testing.T) {
 }
 
 func TestCreateMyReservation_NoChannelHeader(t *testing.T) {
-	backend := reservationBackend(t, nil, nil)
+	backend := reservationBackend(t, nil)
 	cs := connectCustomer(t, backend, callerHeaders(map[string]string{conversationIDHeader: "conv_9"}))
 
 	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": "2030-01-01T20:00:00-05:00"})
@@ -138,7 +153,7 @@ func TestCreateMyReservation_NoChannelHeader(t *testing.T) {
 }
 
 func TestCreateMyReservation_ValidationNamesTheField(t *testing.T) {
-	backend := reservationBackend(t, nil, nil)
+	backend := reservationBackend(t, nil)
 	cs := connectCustomer(t, backend, callerHeaders(map[string]string{channelIDHeader: "ch_1"}))
 
 	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 80, "starts_at": "2030-01-01T20:00:00-05:00"})
@@ -167,7 +182,7 @@ func TestGetMyReservations_OnlyTheCallersNewestFirst(t *testing.T) {
 		{ID: "r-new", ContactPhone: callerPhone, Name: "Ana", PartySize: 4, StartsAt: now.Add(48 * time.Hour), Status: dto.ReservationStatusCancelled},
 		{ID: "r-other", ContactPhone: otherPhone, Name: "Luis", PartySize: 3, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
 	}
-	backend := reservationBackend(t, stored, nil)
+	backend := reservationBackend(t, stored)
 	cs := connectCustomer(t, backend, callerHeaders(nil))
 
 	text, isErr := call(t, cs, "get_my_reservations", nil)
@@ -194,7 +209,7 @@ func TestCancelMyReservation(t *testing.T) {
 		{ID: "019a0000-0000-7000-8000-0000000000b2", ContactPhone: otherPhone, Status: dto.ReservationStatusConfirmed},
 	}
 	t.Run("tomorrow's table", func(t *testing.T) {
-		backend := reservationBackend(t, stored, nil)
+		backend := reservationBackend(t, stored)
 		cs := connectCustomer(t, backend, callerHeaders(nil))
 
 		text, isErr := call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": testReservationID})
@@ -206,7 +221,7 @@ func TestCancelMyReservation(t *testing.T) {
 		assert.JSONEq(t, `{"customer_phone":"+573005551234"}`, string(posts[0].Body))
 	})
 	t.Run("another guest's reservation", func(t *testing.T) {
-		backend := reservationBackend(t, stored, nil)
+		backend := reservationBackend(t, stored)
 		cs := connectCustomer(t, backend, callerHeaders(nil))
 
 		text, isErr := call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": "019a0000-0000-7000-8000-0000000000b2"})
@@ -215,7 +230,7 @@ func TestCancelMyReservation(t *testing.T) {
 		assert.Equal(t, errReservationNotFound.Error(), text)
 	})
 	t.Run("not an id", func(t *testing.T) {
-		backend := reservationBackend(t, stored, nil)
+		backend := reservationBackend(t, stored)
 		cs := connectCustomer(t, backend, callerHeaders(nil))
 
 		text, isErr := call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": "r1; drop table"})
@@ -226,61 +241,24 @@ func TestCancelMyReservation(t *testing.T) {
 	})
 }
 
-func feedbackAnswer(status int, response dto.RecordFeedbackResponse) func(w http.ResponseWriter, b *fakeBackend) {
-	return func(w http.ResponseWriter, b *fakeBackend) {
-		if status != http.StatusOK {
-			b.writeJSON(w, status, map[string]string{"error": "no visit awaiting feedback"})
-			return
+func TestCustomerToolset_TheRemovedFeedbackToolIsUnknown(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, callerHeaders(nil))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "record_my_feedback", Arguments: map[string]any{"rating": 5}})
+
+	if err == nil {
+		assert.True(t, res.IsError)
+	}
+	assert.Empty(t, backend.recorded(), "nothing is sent to the backend")
+}
+
+func TestNewMCPServer_NoToolsetListsAFeedbackTool(t *testing.T) {
+	for _, toolset := range []Toolset{ToolsetCustomer, ToolsetFull} {
+		for _, name := range toolNames(t, connectInMemory(t, NewMCPServer(testClient("http://backend.invalid"), toolset))) {
+			assert.NotContains(t, name, "feedback")
 		}
-		b.writeJSON(w, http.StatusOK, response)
 	}
-}
-
-func TestRecordMyFeedback(t *testing.T) {
-	link := "https://g.page/r/abc/review"
-	tests := []struct {
-		name     string
-		rating   int
-		answer   func(w http.ResponseWriter, b *fakeBackend)
-		wantErr  string
-		wantJSON string
-	}{
-		{name: "a happy guest, link switched off", rating: 5,
-			answer: feedbackAnswer(http.StatusOK, dto.RecordFeedbackResponse{Feedback: &dto.Feedback{Rating: 5, ContactPhone: callerPhone}}), wantJSON: `{"escalate":false}`},
-		{name: "an unhappy guest", rating: 2,
-			answer: feedbackAnswer(http.StatusOK, dto.RecordFeedbackResponse{Feedback: &dto.Feedback{Rating: 2}, Escalate: true}), wantJSON: `{"escalate":true}`},
-		{name: "link on, unhappy guest", rating: 2,
-			answer:   feedbackAnswer(http.StatusOK, dto.RecordFeedbackResponse{Feedback: &dto.Feedback{Rating: 2}, Escalate: true, ReviewURL: &link}),
-			wantJSON: `{"escalate":true,"review_url":"https://g.page/r/abc/review"}`},
-		{name: "nothing to answer", rating: 5, answer: feedbackAnswer(http.StatusNotFound, dto.RecordFeedbackResponse{}), wantErr: "no visit awaiting feedback"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			backend := reservationBackend(t, nil, tt.answer)
-			cs := connectCustomer(t, backend, callerHeaders(nil))
-
-			text, isErr := call(t, cs, "record_my_feedback", map[string]any{"rating": tt.rating, "comment": "ok"})
-
-			if tt.wantErr != "" {
-				assert.True(t, isErr)
-				assert.Contains(t, text, tt.wantErr)
-				return
-			}
-			require.False(t, isErr, text)
-			assert.JSONEq(t, tt.wantJSON, text)
-			posts := backend.requestsTo(http.MethodPost, "/api/feedback")
-			require.Len(t, posts, 1)
-			assert.Contains(t, string(posts[0].Body), `"customer_phone":"+573005551234"`)
-		})
-	}
-}
-
-func TestRecordMyFeedback_DescriptionKeepsReviewsPolicySafe(t *testing.T) {
-	description := toolDescription(t, connectInMemory(t, NewMCPServer(testClient("http://backend.invalid"), ToolsetCustomer)), "record_my_feedback")
-
-	assert.Contains(t, description, "review_url, share it")
-	assert.Contains(t, description, "hand the conversation to staff")
-	assert.Contains(t, description, "Never offer")
 }
 
 func TestCreateDeliveryOrder_AnOrderFromAnAd(t *testing.T) {
@@ -305,6 +283,22 @@ func TestCreateDeliveryOrder_AnOrderFromAnAd(t *testing.T) {
 	}
 }
 
+func TestCreateDeliveryOrder_CarriesTheContactID(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, callerHeaders(map[string]string{contactIDHeader: testContactID}))
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
+		"order_type": "takeaway", "lines": []map[string]any{{"product_id": "019a0000-0000-7000-8000-000000000101", "quantity": 1}},
+	})
+
+	require.False(t, isErr, text)
+	var sent dto.CreateOrderRequest
+	require.NoError(t, json.Unmarshal(backend.requestsTo(http.MethodPost, "/api/orders")[0].Body, &sent))
+	require.NotNil(t, sent.Origin)
+	assert.Equal(t, testContactID, *sent.Origin.MarketingContactID)
+	assert.NotContains(t, text, testContactID)
+}
+
 func TestCreateDeliveryOrder_BeforeMarketingAppSendsTheHeaders(t *testing.T) {
 	backend := newFakeBackend(t)
 	cs := connectCustomer(t, backend, callerHeaders(nil))
@@ -325,27 +319,31 @@ func TestCustomerTools_NoToolTakesTheOriginAsAnArgument(t *testing.T) {
 	for _, tool := range res.Tools {
 		schema, err := json.Marshal(tool.InputSchema)
 		require.NoError(t, err)
-		for _, forbidden := range []string{"channel", "conversation", "attribution", "ad_id", "clid", "customer_phone"} {
+		for _, forbidden := range []string{"channel", "conversation", "attribution", "ad_id", "clid", "customer_phone", "marketing_contact_id", "contact_id"} {
 			assert.NotContains(t, strings.ToLower(string(schema)), forbidden, "%s must not take %s", tool.Name, forbidden)
 		}
 	}
 }
 
 func TestCustomerToolset_AStaffReservationToolIsUnknown(t *testing.T) {
-	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, callerHeaders(nil))
+	for _, tool := range []string{"confirm_reservation", "mark_reservation_visited"} {
+		t.Run(tool, func(t *testing.T) {
+			backend := newFakeBackend(t)
+			cs := connectCustomer(t, backend, callerHeaders(nil))
 
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "confirm_reservation", Arguments: map[string]any{"id": testReservationID}})
+			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"id": testReservationID}})
 
-	if err == nil {
-		assert.True(t, res.IsError)
+			if err == nil {
+				assert.True(t, res.IsError)
+			}
+			assert.Empty(t, backend.recorded(), "nothing is sent to the backend")
+		})
 	}
-	assert.Empty(t, backend.recorded(), "nothing is sent to the backend")
 }
 
 var staffReservationTools = []string{
 	"list_reservations", "get_reservation", "create_reservation", "confirm_reservation", "decline_reservation",
-	"cancel_reservation", "mark_reservation_no_show", "list_feedback", "get_contact",
+	"cancel_reservation", "mark_reservation_visited", "mark_reservation_no_show", "get_contact",
 }
 
 func TestNewMCPServer_FullToolsetHasTheStaffReservationTools(t *testing.T) {
@@ -382,8 +380,8 @@ func TestStaffReservationTools_PathsAndBodies(t *testing.T) {
 		{"confirm_reservation", map[string]any{"id": "r1"}, "POST /api/reservations/r1/confirm", `{}`},
 		{"decline_reservation", map[string]any{"id": "r1", "reason": "Fully booked"}, "POST /api/reservations/r1/decline", `{"reason":"Fully booked"}`},
 		{"cancel_reservation", map[string]any{"id": "r1"}, "POST /api/reservations/r1/cancel", `{}`},
+		{"mark_reservation_visited", map[string]any{"id": "r1"}, "POST /api/reservations/r1/visited", `{}`},
 		{"mark_reservation_no_show", map[string]any{"id": "r1"}, "POST /api/reservations/r1/no-show", `{}`},
-		{"list_feedback", map[string]any{"from": "2026-11-02", "needs_attention": true}, "GET /api/feedback?from=2026-11-02&needs_attention=true", ""},
 		{"get_contact", map[string]any{"id": "c1"}, "GET /api/contacts/c1", ""},
 	}
 	for _, c := range calls {

@@ -28,7 +28,7 @@ func (s orgSecrets) SecretFor(_ context.Context, organizationID string) (string,
 	return secret, ok, nil
 }
 
-func newCRMScheduler(t *testing.T, delivery bool, visitedCron string) (*CRMScheduler, *bytes.Buffer) {
+func newCRMScheduler(t *testing.T, delivery bool) (*CRMScheduler, *bytes.Buffer) {
 	t.Helper()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -44,36 +44,34 @@ func newCRMScheduler(t *testing.T, delivery bool, visitedCron string) (*CRMSched
 		jobs.Delivery = &service.MarketingEventDeliveryService{}
 	}
 	scheduler, err := NewCRMScheduler(cronOrganizations(t), orgs, orgSecrets{cronOrgA: "s3cret"}, jobs,
-		visitedCron, "5 * * * *", logger)
+		logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = scheduler.Stop() })
 	return scheduler, logs
 }
 
 func TestCRMScheduler_RegistersItsJobs(t *testing.T) {
-	scheduler, logs := newCRMScheduler(t, true, "*/15 * * * *")
+	scheduler, logs := newCRMScheduler(t, true)
 
 	require.NoError(t, scheduler.registerJobs())
 
-	assert.Len(t, scheduler.scheduler.Jobs(), 3)
-	assert.Contains(t, logs.String(), "Registered cron job: markReservationsVisited")
-	assert.Contains(t, logs.String(), "Registered cron job: requestFeedback")
+	assert.Len(t, scheduler.scheduler.Jobs(), 1)
 	assert.Contains(t, logs.String(), "Registered job: deliverMarketingEvents")
 }
 
 func TestCRMScheduler_WithoutTheEventsURLSendsNothing(t *testing.T) {
-	scheduler, logs := newCRMScheduler(t, false, "*/15 * * * *")
+	scheduler, logs := newCRMScheduler(t, false)
 
 	require.NoError(t, scheduler.registerJobs())
 	scheduler.warnOrganizationsWithoutSecret(t.Context())
 
-	assert.Len(t, scheduler.scheduler.Jobs(), 2)
+	assert.Empty(t, scheduler.scheduler.Jobs())
 	assert.Contains(t, logs.String(), "Marketing events disabled")
 	assert.NotContains(t, logs.String(), "no marketing event signing secret")
 }
 
 func TestCRMScheduler_WarnsForEachActiveOrganizationWithoutASecret(t *testing.T) {
-	scheduler, logs := newCRMScheduler(t, true, "*/15 * * * *")
+	scheduler, logs := newCRMScheduler(t, true)
 
 	scheduler.warnOrganizationsWithoutSecret(t.Context())
 
@@ -82,10 +80,4 @@ func TestCRMScheduler_WarnsForEachActiveOrganizationWithoutASecret(t *testing.T)
 	assert.NotContains(t, logs.String(), "slug=cerrado", "a suspended organization is not warned about")
 	assert.Contains(t, logs.String(), "Could not read an organization's marketing event signing secret")
 	assert.NotContains(t, logs.String(), "s3cret")
-}
-
-func TestCRMScheduler_RejectsAnInvalidCron(t *testing.T) {
-	scheduler, _ := newCRMScheduler(t, false, "not a cron")
-
-	assert.Error(t, scheduler.registerJobs())
 }

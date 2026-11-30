@@ -52,23 +52,12 @@ func TestLoadCloud_MarketingEventsURLMustBeAbsolute(t *testing.T) {
 	require.ErrorContains(t, err, "MARKETING_APP_EVENTS_URL")
 }
 
-func TestLoadCloud_CRMCronDefaults(t *testing.T) {
+func TestLoadCloud_RemovedCRMCronSettingsAreIgnored(t *testing.T) {
 	setCloudEnv(t)
-	t.Setenv("FEEDBACK_REQUEST_CRON", "")
-	t.Setenv("RESERVATION_VISITED_CRON", "")
-
-	cfg, err := LoadCloud()
-
-	require.NoError(t, err)
-	assert.Equal(t, "5 * * * *", cfg.FeedbackRequestCron)
-	assert.Equal(t, "*/15 * * * *", cfg.ReservationVisitedCron)
-}
-
-func TestLoadCloud_InvalidCRMCron(t *testing.T) {
-	setCloudEnv(t)
+	t.Setenv("FEEDBACK_REQUEST_CRON", "every quarter hour")
 	t.Setenv("RESERVATION_VISITED_CRON", "every quarter hour")
 
 	_, err := LoadCloud()
 
-	require.ErrorContains(t, err, "RESERVATION_VISITED_CRON")
+	require.NoError(t, err)
 }

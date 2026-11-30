@@ -59,7 +59,7 @@ func (r *OrganizationSettingsRepository) get(ctx context.Context, tx *gorm.DB, l
 	}
 	settings := r.decode(ctx, orgID, row.Settings)
 	return &dto.OrganizationSettingsView{
-		Ordering: settings.Ordering, Feedback: settings.Feedback, Reservations: settings.Reservations, Timezone: row.Timezone,
+		Ordering: settings.Ordering, Reservations: settings.Reservations, Timezone: row.Timezone,
 	}, nil
 }
 
@@ -87,18 +87,6 @@ func (r *OrganizationSettingsRepository) UpdateOrdering(ctx context.Context, mer
 			return nil, err
 		}
 		current.Ordering = next
-		return json.Marshal(next)
-	})
-}
-
-// UpdateFeedback replaces only the feedback key.
-func (r *OrganizationSettingsRepository) UpdateFeedback(ctx context.Context, merge ports.FeedbackMerge) (*dto.OrganizationSettingsView, error) {
-	return r.updateSection(ctx, "feedback", func(current *dto.OrganizationSettingsView) ([]byte, error) {
-		next, err := merge(current.Feedback)
-		if err != nil {
-			return nil, err
-		}
-		current.Feedback = next
 		return json.Marshal(next)
 	})
 }

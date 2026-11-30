@@ -53,8 +53,6 @@ GET /api/expenses/:id laguna-escondida/backend/internal/platform/handler.(*Expen
 PUT /api/expenses/:id laguna-escondida/backend/internal/platform/handler.(*ExpenseHandler).UpdateExpenseHandler-fm
 POST /api/expenses/:id/documents laguna-escondida/backend/internal/platform/handler.(*ExpenseHandler).UploadExpenseDocumentHandler-fm
 GET /api/expenses/export laguna-escondida/backend/internal/platform/handler.(*ExpenseHandler).ExportExpensesCSVHandler-fm
-GET /api/feedback laguna-escondida/backend/internal/platform/handler.(*FeedbackHandler).ListHandler-fm
-POST /api/feedback laguna-escondida/backend/internal/platform/handler.(*FeedbackHandler).RecordHandler-fm
 GET /api/financial/summary laguna-escondida/backend/internal/platform/handler.(*FinancialHandler).GetFinancialSummaryHandler-fm
 GET /api/health laguna-escondida/backend/internal/platform/handler.HealthCheckHandler
 GET /api/invitations/:token laguna-escondida/backend/internal/platform/handler.(*InvitationHandler).LookupHandler-fm
@@ -155,6 +153,7 @@ POST /api/reservations/:id/cancel laguna-escondida/backend/internal/platform/han
 POST /api/reservations/:id/confirm laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).ConfirmHandler-fm
 POST /api/reservations/:id/decline laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).DeclineHandler-fm
 POST /api/reservations/:id/no-show laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).NoShowHandler-fm
+POST /api/reservations/:id/visited laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).VisitedHandler-fm
 POST /api/signup/google laguna-escondida/backend/internal/platform/handler.(*SignupHandler).GoogleSignupHandler-fm
 GET /api/sse/commands/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamCommandsHandler-fm
 GET /api/sse/open-bill-products/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamOpenBillProductsHandler-fm

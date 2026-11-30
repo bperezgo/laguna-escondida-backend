@@ -312,10 +312,10 @@ func isUUIDv7(id string) bool {
 var customerToolNames = []string{
 	"cancel_my_order", "cancel_my_reservation", "check_delivery_location", "create_delivery_order",
 	"create_my_reservation", "get_my_orders", "get_my_reservations", "get_ordering_availability",
-	"get_side_dish_options", "list_menu", "record_my_feedback", "update_my_order",
+	"get_side_dish_options", "list_menu", "update_my_order",
 }
 
-func TestNewMCPServer_CustomerToolsetIsExactlyTheTwelveTools(t *testing.T) {
+func TestNewMCPServer_CustomerToolsetIsExactlyTheElevenTools(t *testing.T) {
 	cs := connectInMemory(t, NewMCPServer(testClient("http://backend.invalid"), ToolsetCustomer))
 
 	assert.Equal(t, customerToolNames, toolNames(t, cs))

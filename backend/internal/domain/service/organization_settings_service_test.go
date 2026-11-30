@@ -368,7 +368,6 @@ func TestOrganizationSettingsService_Get_NothingStoredReadsAsDefaults(t *testing
 			"delivery": {"paused": false, "paused_reason": null, "schedule": []},
 			"takeaway": {"paused": false, "paused_reason": null, "schedule": []}
 		},
-		"feedback": {"review_link_enabled": false, "review_url": ""},
 		"reservations": {
 			"auto_confirm_enabled": false, "max_party_size": 8, "min_notice_minutes": 120,
 			"daily_guest_cap": null, "schedule": []
