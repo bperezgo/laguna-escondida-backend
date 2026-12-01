@@ -16,6 +16,12 @@ import type {
   OrderType,
 } from "@/types/commandItem";
 import { useNow } from "@/lib/kitchen/useNow";
+import { KITCHEN_GRID_COLUMNS } from "@/lib/kitchen/boardLayout";
+import {
+  summarizeOffscreen,
+  type OffscreenDirection,
+} from "@/lib/kitchen/offscreen";
+import OffscreenCommandsBar from "./OffscreenCommandsBar";
 import { redirectIfSessionEnded } from "@/lib/api/session";
 import { usePermissions } from "@/lib/permissions";
 import {
@@ -150,6 +156,59 @@ export default function KitchenCommandView() {
 
     return grouped;
   }, [products]);
+
+  const cardElsRef = useRef(new Map<string, HTMLDivElement>());
+  const [offscreen, setOffscreen] = useState<Map<string, OffscreenDirection>>(
+    () => new Map()
+  );
+  const commandIdsKey = commands.map((c) => c.id).join("|");
+
+  useEffect(() => {
+    // The first callback reports every observed card, so it starts from an
+    // empty map and drops cards that left the board. -56px: a card hidden
+    // behind the bar counts as off screen.
+    let first = true;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const fresh = first;
+        first = false;
+        setOffscreen((prev) => {
+          const next = fresh ? new Map<string, OffscreenDirection>() : new Map(prev);
+          for (const entry of entries) {
+            const id = (entry.target as HTMLElement).dataset.commandId;
+            if (!id) continue;
+            if (entry.isIntersecting) next.delete(id);
+            else next.set(id, entry.boundingClientRect.top < 0 ? "above" : "below");
+          }
+          return next;
+        });
+      },
+      { root: null, rootMargin: "0px 0px -56px 0px", threshold: 0 }
+    );
+    cardElsRef.current.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [commandIdsKey]);
+
+  const offscreenSummary = useMemo(
+    () =>
+      summarizeOffscreen(
+        commands
+          .filter((c) => offscreen.has(c.id))
+          .map((c) => ({
+            id: c.id,
+            temporal_identifier: c.temporal_identifier,
+            direction: offscreen.get(c.id)!,
+            items: c.items,
+          })),
+        now
+      ),
+    [commands, offscreen, now]
+  );
+
+  const scrollToCommand = (id: string) =>
+    cardElsRef.current
+      .get(id)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
 
   // In-progress lines aggregated by product for the top "En Progreso" strip. Grouped
   // by product_name (the SSE payload carries no product_id), summing quantity and
@@ -482,12 +541,11 @@ export default function KitchenCommandView() {
       style={{
         minHeight: "100vh",
         backgroundColor: "var(--color-bg)",
-        padding: "1rem",
+        padding: "1rem 1rem 5rem 1rem",
       }}
     >
       <div
         style={{
-          maxWidth: "1600px",
           margin: "0 auto",
         }}
       >
@@ -656,26 +714,36 @@ export default function KitchenCommandView() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fill, minmax(min(380px, 100%), 1fr))",
+              gridTemplateColumns: KITCHEN_GRID_COLUMNS,
               gap: "1.25rem",
             }}
           >
             {commands.map((command) => (
-              <CommandCard
+              <div
                 key={command.id}
-                command={command}
-                onCompleteLine={handleCompleteLine}
-                onUndoLine={handleUndoLine}
-                onToggleInProgress={handleToggleInProgress}
-                completingIds={completingIds}
-                isReady={readyGroups.has(command.id)}
-                now={now}
-              />
+                data-command-id={command.id}
+                ref={(el) => {
+                  if (el) cardElsRef.current.set(command.id, el);
+                  else cardElsRef.current.delete(command.id);
+                }}
+                style={{ minWidth: 0 }}
+              >
+                <CommandCard
+                  command={command}
+                  onCompleteLine={handleCompleteLine}
+                  onUndoLine={handleUndoLine}
+                  onToggleInProgress={handleToggleInProgress}
+                  completingIds={completingIds}
+                  isReady={readyGroups.has(command.id)}
+                  now={now}
+                />
+              </div>
             ))}
           </div>
         )}
       </div>
+
+      <OffscreenCommandsBar summary={offscreenSummary} onGo={scrollToCommand} />
 
       {/* Animations */}
       <style jsx global>{`

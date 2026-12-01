@@ -9,7 +9,7 @@ import {
   getCountdownColor,
   getCountdownRowStyle,
 } from "@/lib/kitchen/countdown";
-import { formatTime, inBusinessTimeZone } from "@/lib/format";
+import { formatKitchenClock } from "@/lib/kitchen/clock";
 
 // "In progress" blue — mirrors STATUS_CONFIG.in_progress (orderTakingParts.tsx) so
 // the kitchen board and the order-taking status badge speak the same visual language.
@@ -44,13 +44,6 @@ export default function CommandCard({
   const { isEdge } = usePermissions();
   const canChangeLines =
     isEdge || command.order_type === "takeaway" || command.order_type === "delivery";
-
-  // Format an instant to the restaurant's local time, whatever the device's.
-  const formatClock = (dateString: string) =>
-    formatTime(
-      dateString,
-      inBusinessTimeZone({ hour: "2-digit", minute: "2-digit", hour12: true })
-    );
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -178,7 +171,7 @@ export default function CommandCard({
               color: "var(--color-secondary)",
             }}
           >
-            🕐 {formatClock(command.created_at)}
+            🕐 {formatKitchenClock(command.created_at)}
           </span>
           <span
             style={{
@@ -285,6 +278,7 @@ export default function CommandCard({
                     color: "var(--color-text-primary)",
                     flex: 1,
                     minWidth: 0,
+                    overflowWrap: "anywhere",
                     textDecoration: isDone ? "line-through" : "none",
                   }}
                 >
@@ -306,7 +300,7 @@ export default function CommandCard({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    ✓{item.completed_at ? ` ${formatClock(item.completed_at)}` : " Lista"}
+                    ✓{item.completed_at ? ` ${formatKitchenClock(item.completed_at)}` : " Lista"}
                   </span>
                 ) : (
                   <span
@@ -406,6 +400,7 @@ export default function CommandCard({
                 </PermissionGate>
                 )}
               </div>
+              <div style={{ paddingLeft: "3.5rem", fontSize: "0.8rem", color: "var(--color-text-secondary)" }}>🕐 {formatKitchenClock(item.created_at)}</div>
               {item.notes && (
                 <div
                   style={{
