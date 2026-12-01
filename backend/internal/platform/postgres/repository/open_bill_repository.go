@@ -1243,6 +1243,7 @@ func (r *OpenBillRepository) FindByIDWithProducts(ctx context.Context, id string
 		Joins("INNER JOIN products ON open_bills_products.product_id = products.id AND products.deleted_at IS NULL").
 		Joins("LEFT JOIN users product_creator ON open_bills_products.created_by = product_creator.id AND product_creator.deleted_at IS NULL").
 		Where("open_bills_products.open_bill_id = ? AND open_bills_products.deleted_at IS NULL", id).
+		Order("open_bills_products.created_at ASC, open_bills_products.id ASC").
 		Scan(&productResults).Error
 
 	if err != nil {
@@ -1513,6 +1514,7 @@ func (r *OpenBillRepository) FindByIDIncludingDeletedWithProducts(ctx context.Co
 		Joins("INNER JOIN products ON open_bills_products.product_id = products.id AND products.deleted_at IS NULL").
 		Joins("LEFT JOIN users product_creator ON open_bills_products.created_by = product_creator.id AND product_creator.deleted_at IS NULL").
 		Where("open_bills_products.open_bill_id = ? AND open_bills_products.deleted_at IS NULL", id).
+		Order("open_bills_products.created_at ASC, open_bills_products.id ASC").
 		Scan(&productResults).Error
 
 	if err != nil {

@@ -2,6 +2,7 @@ package composite
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	openBill "laguna-escondida/backend/internal/domain/aggregate/open_bill"
@@ -217,4 +218,66 @@ func TestAcceptance_SlotPlate_ConsumesBundles(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, want, got, name)
 	}
+}
+
+func TestAcceptance_OrderLines_ComeBackOldestFirst(t *testing.T) {
+	r := newEdge(t)
+	openBillRepo := repository.NewOpenBillRepository(edgeGDB)
+
+	userID := uuid.NewString()
+	require.NoError(t, edgeGDB.Exec(
+		`INSERT INTO users (organization_id, id, username, password, name) VALUES ('`+lagunaOrgID+`', ?, ?, 'x', 'Server')`,
+		userID, "server-"+userID[:8],
+	).Error, "seed user")
+	productID := uuid.NewString()
+	r.seedProduct(productID, "Carnada", dto.ProductTypeSellable)
+
+	a, b, c, d := uuid.NewString(), "01900000-0000-7000-8000-000000000001", uuid.NewString(), "01900000-0000-7000-8000-000000000002"
+	addedAt := map[string]string{
+		a: "2026-11-30T01:20:00Z",
+		b: "2026-11-30T00:42:00Z",
+		c: "2026-11-30T01:05:00Z",
+		d: "2026-11-30T00:42:00Z",
+	}
+	var lines []*openBill.OpenBillProduct
+	for _, id := range []string{a, b, c, d} {
+		line, err := openBill.NewOpenBillProduct(id, productID, 1, nil, nil, 0, userID)
+		require.NoError(t, err)
+		lines = append(lines, line)
+	}
+	billID := uuid.NewString()
+	aggregate, err := openBill.NewAggregate(billID, uuid.NewString(), nil, decimal.NewFromInt(4000), lines, userID)
+	require.NoError(t, err)
+	require.NoError(t, openBillRepo.Create(r.ctx, aggregate))
+	for id, at := range addedAt {
+		require.NoError(t, edgeGDB.Exec("UPDATE open_bills_products SET created_at = ? WHERE id = ?", at, id).Error)
+	}
+
+	lineIDs := func(bill *dto.OpenBillWithProducts) []string {
+		ids := make([]string, 0, len(bill.Products))
+		for _, p := range bill.Products {
+			ids = append(ids, p.OpenBillProductID)
+		}
+		return ids
+	}
+	want := []string{b, d, c, a}
+
+	openOrder, err := openBillRepo.FindByIDWithProducts(r.ctx, billID)
+	require.NoError(t, err)
+	t.Run("open order", func(t *testing.T) {
+		assert.Equal(t, want, lineIDs(openOrder))
+	})
+
+	require.NoError(t, edgeGDB.Exec("UPDATE open_bills SET deleted_at = now() WHERE id = ?", billID).Error)
+	closedOrder, err := openBillRepo.FindByIDIncludingDeletedWithProducts(r.ctx, billID)
+	require.NoError(t, err)
+	t.Run("lines stored out of order", func(t *testing.T) {
+		assert.Equal(t, want, lineIDs(closedOrder))
+	})
+
+	t.Run("same added time", func(t *testing.T) {
+		for _, ids := range [][]string{lineIDs(openOrder), lineIDs(closedOrder)} {
+			assert.Less(t, slices.Index(ids, b), slices.Index(ids, d))
+		}
+	})
 }

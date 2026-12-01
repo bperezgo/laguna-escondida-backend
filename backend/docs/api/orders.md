@@ -630,6 +630,8 @@ Each item has `paid_at` when it was paid; a voided order has none. An agent orde
 
 Returns a specific order with its product details.
 
+`products` are sorted by when each line was added, oldest first (ties by line id).
+
 ### Path Parameters
 
 | Param | Type   | Description |

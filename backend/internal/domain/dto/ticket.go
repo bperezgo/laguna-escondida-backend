@@ -17,13 +17,12 @@ type TicketBusinessInfo struct {
 	LegalNotice string
 }
 
-// TicketItem is a single printed line: a product with its quantity and money columns.
+// TicketItem is a single printed row: one product, its summed quantity and money columns.
 type TicketItem struct {
 	Name      string
 	Quantity  int
 	UnitPrice decimal.Decimal
 	LineTotal decimal.Decimal
-	Notes     string
 }
 
 // Ticket is the structured, transport-agnostic representation of a printable

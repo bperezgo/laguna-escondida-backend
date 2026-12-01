@@ -1,10 +1,12 @@
 "use client";
 
 import type React from "react";
+import { useState } from "react";
 import type { OpenBillWithProducts } from "@/types/order";
 import { useReceiptPrint } from "@/lib/hooks/useReceiptPrint";
 import ReceiptPrintContent from "@/components/orders/ReceiptPrintContent";
 import { calculateReceiptTotals, groupBillProducts } from "@/lib/orders/receipt";
+import { orderDetailLines } from "@/lib/orders/orderDetail";
 import { Button, Modal } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 
@@ -23,6 +25,7 @@ export default function ClosedOrderDetailModal({
   onClose,
 }: ClosedOrderDetailModalProps) {
   const { printRef, isPrinting, print } = useReceiptPrint(openBill);
+  const [view, setView] = useState<"cuenta" | "detalle">("cuenta");
 
   const consolidated = groupBillProducts(openBill);
   const { subtotal, totalVAT, totalICO, deliveryFee, total } =
@@ -101,63 +104,158 @@ export default function ClosedOrderDetailModal({
 
       {/* Items */}
       <div style={{ marginBottom: "1.5rem" }}>
-        <h3
+        <div
           style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.5rem",
             margin: "0 0 1rem 0",
-            fontSize: "1.1rem",
-            fontWeight: "bold",
-            color: "var(--color-text-primary)",
           }}
         >
-          Artículos
-        </h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {consolidated.map(({ product, totalQuantity }) => {
-            const itemTotal =
-              parseFloat(product.total_price_with_taxes) * totalQuantity;
-            return (
-              <div key={product.id} style={sectionCard}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <div style={{ flex: 1 }}>
+          <h3
+            style={{
+              margin: 0,
+              fontSize: "1.1rem",
+              fontWeight: "bold",
+              color: "var(--color-text-primary)",
+            }}
+          >
+            Artículos
+          </h3>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <Button
+              size="sm"
+              variant={view === "cuenta" ? "primary" : "secondary"}
+              onClick={() => setView("cuenta")}
+            >
+              Cuenta
+            </Button>
+            <Button
+              size="sm"
+              variant={view === "detalle" ? "primary" : "secondary"}
+              onClick={() => setView("detalle")}
+            >
+              Detalle
+            </Button>
+          </div>
+        </div>
+        {view === "cuenta" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {consolidated.map(({ product, totalQuantity }) => {
+              const itemTotal =
+                parseFloat(product.total_price_with_taxes) * totalQuantity;
+              return (
+                <div key={product.id} style={sectionCard}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div
+                        style={{
+                          fontWeight: "bold",
+                          color: "var(--color-text-primary)",
+                          marginBottom: "0.25rem",
+                        }}
+                      >
+                        {product.name}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "0.875rem",
+                          color: "var(--color-text-secondary)",
+                        }}
+                      >
+                        ${product.total_price_with_taxes} × {totalQuantity}
+                      </div>
+                    </div>
                     <div
                       style={{
                         fontWeight: "bold",
+                        fontSize: "1.1rem",
                         color: "var(--color-text-primary)",
-                        marginBottom: "0.25rem",
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
-                      {product.name}
+                      ${itemTotal.toFixed(2)}
                     </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {orderDetailLines(openBill).map((line) => {
+              const meta = [line.time, line.addedBy].filter(Boolean).join(" · ");
+              return (
+                <div key={line.key} style={sectionCard}>
+                  {meta && (
                     <div
                       style={{
                         fontSize: "0.875rem",
-                        color: "var(--color-text-secondary)",
+                        color: "var(--color-text-muted)",
+                        marginBottom: "0.25rem",
                       }}
                     >
-                      ${product.total_price_with_taxes} × {totalQuantity}
+                      {meta}
                     </div>
-                  </div>
+                  )}
                   <div
                     style={{
                       fontWeight: "bold",
-                      fontSize: "1.1rem",
                       color: "var(--color-text-primary)",
-                      fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    ${itemTotal.toFixed(2)}
+                    {`${line.quantity} × ${line.productName}`}
                   </div>
+                  {line.notes && (
+                    <div
+                      style={{
+                        marginTop: "0.25rem",
+                        fontStyle: "italic",
+                        color: "var(--color-warning)",
+                      }}
+                    >
+                      📝 {line.notes}
+                    </div>
+                  )}
+                  {line.choices.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "0.4rem",
+                        marginTop: "0.35rem",
+                      }}
+                    >
+                      {line.choices.map((choice) => (
+                        <span
+                          key={choice}
+                          style={{
+                            fontSize: "0.875rem",
+                            fontWeight: 700,
+                            padding: "0.15rem 0.5rem",
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--color-primary-light)",
+                            color: "var(--color-primary)",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {choice}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Totals */}

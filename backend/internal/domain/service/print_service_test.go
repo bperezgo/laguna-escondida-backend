@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -39,6 +40,7 @@ func printTestProductDetail(name string, quantity int, unitPrice, vatAmount, ico
 		Quantity:          quantity,
 		Notes:             notes,
 		Product: dto.Product{
+			ID:                  "prod-" + name,
 			Name:                name,
 			UnitPrice:           unit,
 			VATAmount:           vat,
@@ -197,10 +199,8 @@ func TestPrintTicket_TicketMapping(t *testing.T) {
 	require.Len(t, captured.Items, 2)
 	assert.Equal(t, "Cerveza", captured.Items[0].Name)
 	assert.Equal(t, 2, captured.Items[0].Quantity)
-	assert.Equal(t, "sin hielo", captured.Items[0].Notes)
 	assert.True(t, captured.Items[0].UnitPrice.Equal(decimal.NewFromInt(9520)), "unit price is tax-inclusive")
 	assert.True(t, captured.Items[0].LineTotal.Equal(decimal.NewFromInt(19040)), "line total = 2 * 9520")
-	assert.Equal(t, "", captured.Items[1].Notes)
 
 	// Totals: subtotal = 2*8000 + 5000 = 21000; vat = 2*1520 + 950 = 3990; ico = 100; total = 25090.
 	assert.True(t, captured.Subtotal.Equal(decimal.NewFromInt(21000)), "subtotal")
@@ -210,4 +210,70 @@ func TestPrintTicket_TicketMapping(t *testing.T) {
 	assert.True(t, captured.Total.Equal(decimal.NewFromInt(25090)), "total equals the bill total")
 	// Breakdown reconciles with the total.
 	assert.True(t, captured.Subtotal.Add(captured.VAT).Add(captured.ICO).Equal(captured.Total))
+}
+
+func printTestCaptureTicket(t *testing.T, products []dto.OpenBillProductDetail) *dto.Ticket {
+	t.Helper()
+	repo := mocks.NewMockOpenBillRepository(t)
+	printer := mocks.NewMockReceiptPrinter(t)
+
+	repo.EXPECT().FindByIDIncludingDeletedWithProducts(mock.Anything, printOpenBillID).Return(printTestOpenBill(products), nil)
+
+	var captured *dto.Ticket
+	printer.EXPECT().Print(mock.Anything, mock.Anything).
+		Run(func(_ context.Context, ticket *dto.Ticket) { captured = ticket }).
+		Return(nil)
+
+	err := newPrintTestService(repo, printer).PrintTicket(context.Background(), &dto.PrintTicketRequest{OpenBillID: printOpenBillID})
+	require.NoError(t, err)
+	require.NotNil(t, captured)
+	return captured
+}
+
+func TestPrintTicket_GroupsSameProduct(t *testing.T) {
+	captured := printTestCaptureTicket(t, []dto.OpenBillProductDetail{
+		printTestProductDetail("Carnada", 1, 32000, 0, 0, nil),
+		printTestProductDetail("Carnada", 1, 32000, 0, 0, nil),
+	})
+
+	require.Len(t, captured.Items, 1)
+	assert.Equal(t, "Carnada", captured.Items[0].Name)
+	assert.Equal(t, 2, captured.Items[0].Quantity)
+	assert.True(t, captured.Items[0].LineTotal.Equal(decimal.NewFromInt(64000)), "line total = 2 * 32000")
+}
+
+func TestPrintTicket_GroupingKeepsFirstAppearanceOrder(t *testing.T) {
+	captured := printTestCaptureTicket(t, []dto.OpenBillProductDetail{
+		printTestProductDetail("Cerveza", 2, 8000, 1520, 0, nil),
+		printTestProductDetail("Limonada", 1, 5000, 950, 100, nil),
+		printTestProductDetail("Cerveza", 1, 8000, 1520, 0, nil),
+	})
+
+	require.Len(t, captured.Items, 2)
+	assert.Equal(t, "Cerveza", captured.Items[0].Name)
+	assert.Equal(t, 3, captured.Items[0].Quantity)
+	assert.Equal(t, "Limonada", captured.Items[1].Name)
+	assert.Equal(t, 1, captured.Items[1].Quantity)
+}
+
+func TestPrintTicket_GroupingKeepsTotals(t *testing.T) {
+	captured := printTestCaptureTicket(t, []dto.OpenBillProductDetail{
+		printTestProductDetail("Cerveza", 2, 8000, 1520, 0, nil),
+		printTestProductDetail("Limonada", 1, 5000, 950, 100, nil),
+		printTestProductDetail("Cerveza", 1, 8000, 1520, 0, nil),
+	})
+
+	assert.True(t, captured.Subtotal.Equal(decimal.NewFromInt(8000*3+5000)), "subtotal")
+	assert.True(t, captured.VAT.Equal(decimal.NewFromInt(1520*3+950)), "vat")
+	assert.True(t, captured.ICO.Equal(decimal.NewFromInt(100)), "ico")
+	assert.True(t, captured.Total.Equal(decimal.NewFromInt(9520*3+6050)), "total")
+}
+
+func TestPrintTicket_OmitsNotes(t *testing.T) {
+	notes := "sin hielo"
+	captured := printTestCaptureTicket(t, []dto.OpenBillProductDetail{
+		printTestProductDetail("Cerveza", 1, 8000, 1520, 0, &notes),
+	})
+
+	assert.NotContains(t, fmt.Sprintf("%+v", captured.Items), "sin hielo")
 }
