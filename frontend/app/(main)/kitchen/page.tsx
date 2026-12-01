@@ -23,7 +23,6 @@ export default async function KitchenPage({ searchParams }: KitchenPageProps) {
       >
         <div
           style={{
-            maxWidth: "1600px",
             margin: "0 auto",
           }}
         >
