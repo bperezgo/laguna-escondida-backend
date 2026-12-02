@@ -20,6 +20,9 @@ const (
 	// pixelsPerModule keeps the image small (a few KB) and sharp enough for a phone's bank app.
 	pixelsPerModule = 8
 	maxModules      = 400
+	// quietZone is the white margin, in modules, the QR spec requires; bank apps fail to read a QR
+	// whose finder squares touch the edge.
+	quietZone = 4
 )
 
 var (
@@ -31,7 +34,8 @@ var (
 // ErrUnreadableQR means the SVG is not the shape Wompi's QR has.
 var ErrUnreadableQR = errors.New("the QR is not in the shape Wompi returns it")
 
-// RenderPNG draws the QR's modules black on white.
+// RenderPNG draws the QR's modules black on white, cropped to the modules and framed by the quiet zone.
+// It is RGBA because WhatsApp rejects any image that is not 8-bit RGB or RGBA, a grayscale PNG included.
 func RenderPNG(svg string) ([]byte, error) {
 	size := viewBox.FindStringSubmatch(svg)
 	path := qrPath.FindStringSubmatch(svg)
@@ -43,22 +47,31 @@ func RenderPNG(svg string) ([]byte, error) {
 	if width < 1 || height < 1 || width > maxModules || height > maxModules {
 		return nil, ErrUnreadableQR
 	}
-	modules := moduleAt.FindAllStringSubmatch(path[1], -1)
-	if len(modules) == 0 {
+	matches := moduleAt.FindAllStringSubmatch(path[1], -1)
+	if len(matches) == 0 {
 		return nil, ErrUnreadableQR
 	}
 
-	img := image.NewGray(image.Rect(0, 0, width*pixelsPerModule, height*pixelsPerModule))
-	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
-	black := &image.Uniform{C: color.Black}
-	for _, m := range modules {
+	modules := make([]image.Point, 0, len(matches))
+	bounds := image.Rectangle{}
+	for _, m := range matches {
 		x, _ := strconv.Atoi(m[1])
 		y, _ := strconv.Atoi(m[2])
 		if x >= width || y >= height {
 			return nil, ErrUnreadableQR
 		}
-		square := image.Rect(x*pixelsPerModule, y*pixelsPerModule, (x+1)*pixelsPerModule, (y+1)*pixelsPerModule)
-		draw.Draw(img, square, black, image.Point{}, draw.Src)
+		modules = append(modules, image.Pt(x, y))
+		bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+	}
+
+	origin := bounds.Min.Sub(image.Pt(quietZone, quietZone))
+	canvas := image.Rect(0, 0, bounds.Dx()+2*quietZone, bounds.Dy()+2*quietZone)
+	img := image.NewRGBA(image.Rect(0, 0, canvas.Dx()*pixelsPerModule, canvas.Dy()*pixelsPerModule))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
+	black := &image.Uniform{C: color.Black}
+	for _, m := range modules {
+		at := m.Sub(origin).Mul(pixelsPerModule)
+		draw.Draw(img, image.Rectangle{Min: at, Max: at.Add(image.Pt(pixelsPerModule, pixelsPerModule))}, black, image.Point{}, draw.Src)
 	}
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
