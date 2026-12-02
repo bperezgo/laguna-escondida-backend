@@ -28,6 +28,7 @@ type qrFixture struct {
 	qrs      *mocks.MockPaymentQRRepository
 	provider *mocks.MockPaymentQRProvider
 	config   *mocks.MockPaymentLinkConfig
+	users    *mocks.MockUserRepository
 	now      time.Time
 	service  *PaymentQRService
 }
@@ -40,10 +41,10 @@ func newQRFixture(t *testing.T, creds dto.WompiCredentials, wait time.Duration) 
 	t.Helper()
 	f := &qrFixture{
 		qrs: mocks.NewMockPaymentQRRepository(t), provider: mocks.NewMockPaymentQRProvider(t), config: mocks.NewMockPaymentLinkConfig(t),
-		now: time.Date(2026, 11, 24, 17, 0, 0, 0, time.UTC),
+		users: mocks.NewMockUserRepository(t), now: time.Date(2026, 11, 24, 17, 0, 0, 0, time.UTC),
 	}
 	f.config.EXPECT().For(mock.Anything, crmOrgID).Return(creds, true, nil).Maybe()
-	f.service = NewPaymentQRService(f.qrs, f.provider, f.config, crmOrganizations(t), "https://api.example.com/", wait,
+	f.service = NewPaymentQRService(f.qrs, f.provider, f.config, crmOrganizations(t), f.users, "https://api.example.com/", wait,
 		slog.New(slog.DiscardHandler), func() time.Time { return f.now })
 	f.service.pollEvery = time.Millisecond
 	f.service.newToken = func() (string, error) { return "tok-1", nil }
@@ -114,6 +115,66 @@ func TestPaymentQRService_CreateForOrder_WompiRefusesTheQR(t *testing.T) {
 	f.provider.EXPECT().CreateQRTransaction(mock.Anything, linkPrivateKey, mock.Anything).Return("", errors.New("422")).Once()
 
 	assert.Nil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
+}
+
+func (f *qrFixture) expectCreationWithEmail(merchantEmail, wantEmail string) {
+	merchant := merchantFixture()
+	merchant.Email = merchantEmail
+	f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchant, nil).Once()
+	f.provider.EXPECT().CreateQRTransaction(mock.Anything, linkPrivateKey, mock.MatchedBy(func(req dto.QRTransactionRequest) bool {
+		return req.CustomerEmail == wantEmail
+	})).Return("tx-1", nil).Once()
+	f.provider.EXPECT().QRImage(mock.Anything, linkPrivateKey, "tx-1").Return(qrSVG, true, nil).Once()
+	f.qrs.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+}
+
+func TestPaymentQRService_CreateForOrder_TheMerchantEmailIsTrimmed(t *testing.T) {
+	f := newQRFixture(t, qrCredentials(), time.Second)
+	f.expectCreationWithEmail("  restaurante@example.com\n", "restaurante@example.com")
+
+	assert.NotNil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
+}
+
+func TestPaymentQRService_CreateForOrder_AnInvalidMerchantEmailFallsBackToTheAdmins(t *testing.T) {
+	for name, merchantEmail := range map[string]string{
+		"empty":        "",
+		"blank":        "   ",
+		"no at":        "restaurante.example.com",
+		"display name": "Restaurante <restaurante@example.com>",
+		"no domain":    "restaurante@localhost",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQRFixture(t, qrCredentials(), time.Second)
+			f.users.EXPECT().FirstAdminEmail(mock.Anything).Return("admin@laguna.co", true, nil).Once()
+			f.expectCreationWithEmail(merchantEmail, "admin@laguna.co")
+
+			assert.NotNil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
+		})
+	}
+}
+
+func TestPaymentQRService_CreateForOrder_NoValidEmailAnywhere(t *testing.T) {
+	for name, admin := range map[string]struct {
+		email string
+		found bool
+		err   error
+	}{
+		"no admin with an email": {},
+		"an invalid admin email": {email: "admin", found: true},
+		"the admin unreadable":   {err: errors.New("db down")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQRFixture(t, qrCredentials(), time.Second)
+			merchant := merchantFixture()
+			merchant.Email = ""
+			f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchant, nil).Once()
+			f.users.EXPECT().FirstAdminEmail(mock.Anything).Return(admin.email, admin.found, admin.err).Once()
+
+			url := f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry)
+
+			assert.Nil(t, url, "Wompi is not asked for a QR it would refuse")
+		})
+	}
 }
 
 func TestPaymentQRService_CreateForOrder_TermsUnavailable(t *testing.T) {

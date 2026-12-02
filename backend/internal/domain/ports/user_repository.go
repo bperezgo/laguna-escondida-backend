@@ -18,6 +18,8 @@ type UserRepository interface {
 	SoftDelete(ctx context.Context, id string) error
 	// AnyActive reports whether the caller's organization has an active, undeleted user.
 	AnyActive(ctx context.Context) (bool, error)
+	// FirstAdminEmail is the email of the caller organization's earliest active admin that has one.
+	FirstAdminEmail(ctx context.Context) (email string, found bool, err error)
 }
 
 type RoleRepository interface {

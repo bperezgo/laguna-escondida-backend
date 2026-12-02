@@ -85,7 +85,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 	paymentSettings := service.NewPaymentSettingsService(repository.NewPaymentSettingsRepository(db))
 	paymentQRRepo := repository.NewPaymentQRRepository(db)
 	paymentQR := service.NewPaymentQRService(paymentQRRepo, httpclient.NewWompiQRClient(infra.HTTPClient, cfg.PaymentLinks.APIURL),
-		integrations, cloudOrganizations, cfg.PublicAPIURL, cfg.PaymentLinks.QRWait, logger, nil)
+		integrations, cloudOrganizations, repository.NewUserRepository(db), cfg.PublicAPIURL, cfg.PaymentLinks.QRWait, logger, nil)
 	paymentLinks := service.NewPaymentLinkService(paymentLinkRepo, httpclient.NewWompiClient(infra.HTTPClient, cfg.PaymentLinks.APIURL),
 		integrations, cloudOrganizations, cfg.PaymentLinks.TTL, logger, nil)
 

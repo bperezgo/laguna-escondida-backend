@@ -24,7 +24,7 @@ func newQRRouter(t *testing.T) (*gin.Engine, *mocks.MockPaymentQRRepository) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	repo := mocks.NewMockPaymentQRRepository(t)
-	qrs := service.NewPaymentQRService(repo, nil, nil, nil, "https://api.example.com", 0, slog.New(slog.DiscardHandler), nil)
+	qrs := service.NewPaymentQRService(repo, nil, nil, nil, nil, "https://api.example.com", 0, slog.New(slog.DiscardHandler), nil)
 	router := gin.New()
 	router.GET("/api/payments/qr/:token", NewPaymentQRHandler(qrs, slog.New(slog.DiscardHandler)).ImageHandler)
 	return router, repo
@@ -82,7 +82,7 @@ func TestPaymentQRHandler_ReadFailureIsLoggedThroughTheAppLogger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := mocks.NewMockPaymentQRRepository(t)
 	repo.EXPECT().FindActiveByToken(mock.Anything, "tok-A").Return(nil, false, errors.New("db down"))
-	qrs := service.NewPaymentQRService(repo, nil, nil, nil, "https://api.example.com", 0, slog.New(slog.DiscardHandler), nil)
+	qrs := service.NewPaymentQRService(repo, nil, nil, nil, nil, "https://api.example.com", 0, slog.New(slog.DiscardHandler), nil)
 	var logs bytes.Buffer
 	router := gin.New()
 	router.GET("/api/payments/qr/:token", NewPaymentQRHandler(qrs, slog.New(slog.NewTextHandler(&logs, nil))).ImageHandler)
