@@ -7,6 +7,7 @@ import (
 
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
+	"laguna-escondida/backend/internal/domain/permissions"
 	"laguna-escondida/backend/internal/domain/ports"
 	"laguna-escondida/backend/internal/platform/postgres"
 
@@ -128,6 +129,26 @@ func (r *UserRepository) AnyActive(ctx context.Context) (bool, error) {
 		Where("active AND deleted_at IS NULL AND api_key_managed = false").
 		Select("id").Limit(1).Find(&found).Error
 	return len(found) > 0, err
+}
+
+func (r *UserRepository) FirstAdminEmail(ctx context.Context) (string, bool, error) {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return "", false, err
+	}
+	var found []string
+	err = db.WithContext(ctx).Model(&userModel{}).
+		Joins("JOIN user_roles ur ON ur.user_id = users.id AND ur.organization_id = users.organization_id").
+		Where("ur.role_id = ? AND users.active AND users.deleted_at IS NULL AND users.email IS NOT NULL AND users.email <> ''",
+			permissions.RoleAdmin).
+		Order("users.created_at").Limit(1).Pluck("users.email", &found).Error
+	if err != nil {
+		return "", false, err
+	}
+	if len(found) == 0 {
+		return "", false, nil
+	}
+	return found[0], true, nil
 }
 
 func (r *UserRepository) FindAll(ctx context.Context) ([]*dto.User, error) {

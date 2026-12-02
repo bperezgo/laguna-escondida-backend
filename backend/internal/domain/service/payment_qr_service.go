@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"log/slog"
+	"net/mail"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,7 @@ type PaymentQRService struct {
 	provider  ports.PaymentQRProvider
 	config    ports.PaymentLinkConfig
 	orgs      ports.OrganizationRepository
+	users     ports.UserRepository
 	publicURL string
 	wait      time.Duration
 	pollEvery time.Duration
@@ -55,6 +57,7 @@ func NewPaymentQRService(
 	provider ports.PaymentQRProvider,
 	config ports.PaymentLinkConfig,
 	orgs ports.OrganizationRepository,
+	users ports.UserRepository,
 	publicURL string,
 	wait time.Duration,
 	logger *slog.Logger,
@@ -64,7 +67,7 @@ func NewPaymentQRService(
 		now = time.Now
 	}
 	return &PaymentQRService{
-		qrs: qrs, provider: provider, config: config, orgs: orgs, publicURL: strings.TrimRight(publicURL, "/"), wait: wait,
+		qrs: qrs, provider: provider, config: config, orgs: orgs, users: users, publicURL: strings.TrimRight(publicURL, "/"), wait: wait,
 		pollEvery: qrPollInterval, logger: logger, now: now, newToken: randomToken, terms: map[string]cachedTerms{},
 	}
 }
@@ -179,6 +182,37 @@ func (s *PaymentQRService) ServeSVG(ctx context.Context, token string) (svg stri
 	return qr.SVG, true, nil
 }
 
+// customerEmail is what Wompi requires as the payer's email; the WhatsApp customer gives none. The
+// merchant's own when Wompi holds a valid one, else the organization's first admin's: Wompi answers 422
+// to an empty or malformed address, and the merchant endpoint may return either.
+func (s *PaymentQRService) customerEmail(ctx context.Context, log *slog.Logger, merchantEmail string) (string, bool) {
+	if email, ok := validEmail(merchantEmail); ok {
+		return email, true
+	}
+	admin, found, err := s.users.FirstAdminEmail(ctx)
+	if err != nil {
+		log.ErrorContext(ctx, "payment QR not created: read the admin's email", slog.Any("error", err))
+		return "", false
+	}
+	if email, ok := validEmail(admin); found && ok {
+		log.InfoContext(ctx, "payment QR uses the admin's email: Wompi's merchant email is not valid",
+			slog.Bool("merchant_email_empty", strings.TrimSpace(merchantEmail) == ""))
+		return email, true
+	}
+	log.ErrorContext(ctx, "payment QR skipped: neither Wompi's merchant email nor an admin's is a valid email")
+	return "", false
+}
+
+func validEmail(raw string) (string, bool) {
+	email := strings.TrimSpace(raw)
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return "", false
+	}
+	at := strings.LastIndex(email, "@")
+	return email, strings.Contains(email[at+1:], ".")
+}
+
 func (s *PaymentQRService) url(qr *dto.PaymentQRTransaction) *string {
 	url := s.publicURL + qrPathPrefix + qr.URLToken
 	return &url
@@ -207,6 +241,10 @@ func (s *PaymentQRService) create(ctx context.Context, order *dto.OpenBill, expi
 		log.ErrorContext(ctx, "payment QR not created: Wompi's terms not read", slog.Any("error", err))
 		return nil
 	}
+	email, ok := s.customerEmail(ctx, log, merchant.Email)
+	if !ok {
+		return nil
+	}
 	token, err := s.newToken()
 	if err != nil {
 		log.ErrorContext(ctx, "payment QR not created: no random token", slog.Any("error", err))
@@ -217,7 +255,7 @@ func (s *PaymentQRService) create(ctx context.Context, order *dto.OpenBill, expi
 	reference := qrReference(order.ID)
 	transactionID, err := s.provider.CreateQRTransaction(ctx, creds.PrivateKey, dto.QRTransactionRequest{
 		AcceptanceToken: merchant.AcceptanceToken, PersonalAuthToken: merchant.PersonalAuthToken,
-		AmountInCents: amount, Currency: org.Currency, Reference: reference, CustomerEmail: merchant.Email,
+		AmountInCents: amount, Currency: org.Currency, Reference: reference, CustomerEmail: email,
 		Signature: qrSignature(reference, amount, org.Currency, expiresAt, creds.IntegritySecret), ExpiresAt: &expiresAt,
 	})
 	if err != nil {

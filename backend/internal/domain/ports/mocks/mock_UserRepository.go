@@ -360,6 +360,69 @@ func (_c *MockUserRepository_FindByUsername_Call) RunAndReturn(run func(context.
 	return _c
 }
 
+// FirstAdminEmail provides a mock function with given fields: ctx
+func (_m *MockUserRepository) FirstAdminEmail(ctx context.Context) (string, bool, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FirstAdminEmail")
+	}
+
+	var r0 string
+	var r1 bool
+	var r2 error
+	if rf, ok := ret.Get(0).(func(context.Context) (string, bool, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) string); ok {
+		r0 = rf(ctx)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) bool); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+
+	if rf, ok := ret.Get(2).(func(context.Context) error); ok {
+		r2 = rf(ctx)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// MockUserRepository_FirstAdminEmail_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FirstAdminEmail'
+type MockUserRepository_FirstAdminEmail_Call struct {
+	*mock.Call
+}
+
+// FirstAdminEmail is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockUserRepository_Expecter) FirstAdminEmail(ctx interface{}) *MockUserRepository_FirstAdminEmail_Call {
+	return &MockUserRepository_FirstAdminEmail_Call{Call: _e.mock.On("FirstAdminEmail", ctx)}
+}
+
+func (_c *MockUserRepository_FirstAdminEmail_Call) Run(run func(ctx context.Context)) *MockUserRepository_FirstAdminEmail_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockUserRepository_FirstAdminEmail_Call) Return(email string, found bool, err error) *MockUserRepository_FirstAdminEmail_Call {
+	_c.Call.Return(email, found, err)
+	return _c
+}
+
+func (_c *MockUserRepository_FirstAdminEmail_Call) RunAndReturn(run func(context.Context) (string, bool, error)) *MockUserRepository_FirstAdminEmail_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SoftDelete provides a mock function with given fields: ctx, id
 func (_m *MockUserRepository) SoftDelete(ctx context.Context, id string) error {
 	ret := _m.Called(ctx, id)
