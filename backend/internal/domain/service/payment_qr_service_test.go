@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -309,4 +311,43 @@ func TestPaymentQRService_Terms_WompiDoesNotAnswer(t *testing.T) {
 	f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(dto.WompiMerchantTerms{}, errors.New("503")).Once()
 
 	assert.Nil(t, f.service.Terms(crmContext()))
+}
+
+func captureQRLogs(f *qrFixture) *bytes.Buffer {
+	var buf bytes.Buffer
+	f.service.logger = slog.New(slog.NewTextHandler(&buf, nil))
+	return &buf
+}
+
+func TestPaymentQRService_CreateForOrder_NoTermsIsLogged(t *testing.T) {
+	f := newQRFixture(t, qrCredentials(), time.Second)
+	logs := captureQRLogs(f)
+
+	f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), false, qrExpiry)
+
+	assert.Contains(t, logs.String(), "payment QR skipped: payment_terms_accepted was false")
+	assert.Contains(t, logs.String(), "order_id="+linkOrderID)
+}
+
+func TestPaymentQRService_CreateForOrder_NoQRKeysIsLogged(t *testing.T) {
+	creds := qrCredentials()
+	creds.PublicKey, creds.IntegritySecret = "", ""
+	f := newQRFixture(t, creds, time.Second)
+	logs := captureQRLogs(f)
+
+	f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry)
+
+	assert.Contains(t, logs.String(), "payment QR skipped: the Wompi integration has no QR keys")
+	assert.Contains(t, logs.String(), "organization_id="+crmOrgID)
+	assert.NotContains(t, logs.String(), qrIntegrityFixture, "no credential reaches the log")
+}
+
+func TestPaymentQRService_CreateForOrder_NoOrganizationIsLogged(t *testing.T) {
+	f := newQRFixture(t, qrCredentials(), time.Second)
+	logs := captureQRLogs(f)
+
+	url := f.service.CreateForOrder(context.Background(), linkOrder("45000.0000", f.now), true, qrExpiry)
+
+	assert.Nil(t, url)
+	assert.Contains(t, logs.String(), "payment QR skipped: no organization in the request")
 }

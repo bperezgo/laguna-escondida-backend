@@ -120,6 +120,8 @@ func (s *PaymentQRService) credentials(ctx context.Context, orgID string) (dto.W
 // accept the terms, the organization cannot offer a QR, Wompi refused it or it has not arrived yet.
 func (s *PaymentQRService) CreateForOrder(ctx context.Context, order *dto.OpenBill, termsAccepted bool, expiresAt time.Time) *string {
 	if !termsAccepted {
+		// Info, not error: it is the customer's choice, but it is also the commonest reason an order has no QR.
+		s.logger.InfoContext(ctx, "payment QR skipped: payment_terms_accepted was false", slog.String("order_id", order.ID))
 		return nil
 	}
 	return s.create(ctx, order, expiresAt)
@@ -186,10 +188,13 @@ func (s *PaymentQRService) create(ctx context.Context, order *dto.OpenBill, expi
 	log := s.logger.With(slog.String("order_id", order.ID))
 	orgID, err := tenant.RequireOrg(ctx)
 	if err != nil {
+		log.ErrorContext(ctx, "payment QR skipped: no organization in the request", slog.Any("error", err))
 		return nil
 	}
 	creds, offered := s.credentials(ctx, orgID)
 	if !offered {
+		log.InfoContext(ctx, "payment QR skipped: the Wompi integration has no QR keys (PublicKey and IntegritySecret)",
+			slog.String("organization_id", orgID))
 		return nil
 	}
 	org, err := s.orgs.Get(ctx, orgID)
