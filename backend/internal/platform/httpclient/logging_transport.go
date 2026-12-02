@@ -1,13 +1,21 @@
 package httpclient
 
 import (
-	"bytes"
-	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
+// secretSegmentLen is the path-segment length from which a segment is treated as a credential: a
+// Discord webhook token (68 chars) or an API key in the path, while UUIDs (36) and Wompi
+// transaction ids stay readable.
+const secretSegmentLen = 40
+
+// LoggingTransport logs each outbound call's shape, never its bodies or query: those carry
+// customer and merchant data (Wompi, DIAN invoices, billing) and acceptance tokens, and a
+// log line reaches CloudWatch and Grafana Loki. A client that needs a failed answer's body
+// puts a truncated copy in its own error.
 type LoggingTransport struct {
 	transport http.RoundTripper
 	logger    *slog.Logger
@@ -22,45 +30,38 @@ func NewLoggingTransport(logger *slog.Logger) *LoggingTransport {
 
 func (t *LoggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
-
-	var requestBody []byte
-	if req.Body != nil {
-		requestBody, _ = io.ReadAll(req.Body)
-		req.Body = io.NopCloser(bytes.NewBuffer(requestBody))
-	}
-
-	t.logger.InfoContext(req.Context(), "HTTP Client Request",
+	target := []slog.Attr{
 		slog.String("method", req.Method),
-		slog.String("url", req.URL.String()),
-		slog.String("body", string(requestBody)),
-	)
+		slog.String("host", req.URL.Host),
+		slog.String("path", redactedPath(req.URL.Path)),
+	}
 
 	resp, err := t.transport.RoundTrip(req)
 	duration := time.Since(start)
 
 	if err != nil {
-		t.logger.ErrorContext(req.Context(), "HTTP Client Request Failed",
-			slog.String("method", req.Method),
-			slog.String("url", req.URL.String()),
-			slog.Duration("duration", duration),
-			slog.Any("error", err),
-		)
+		t.logger.LogAttrs(req.Context(), slog.LevelError, "HTTP Client Request Failed",
+			append(target, slog.Duration("duration", duration), slog.Any("error", err))...)
 		return nil, err
 	}
 
-	var responseBody []byte
-	if resp.Body != nil {
-		responseBody, _ = io.ReadAll(resp.Body)
-		resp.Body = io.NopCloser(bytes.NewBuffer(responseBody))
-	}
-
-	t.logger.InfoContext(req.Context(), "HTTP Client Response",
-		slog.String("method", req.Method),
-		slog.String("url", req.URL.String()),
-		slog.Int("status_code", resp.StatusCode),
-		slog.Duration("duration", duration),
-		slog.String("body", string(responseBody)),
-	)
+	t.logger.LogAttrs(req.Context(), slog.LevelInfo, "HTTP Client Response",
+		append(target,
+			slog.Int("status_code", resp.StatusCode),
+			slog.Duration("duration", duration),
+			slog.Int64("request_bytes", req.ContentLength),
+			slog.Int64("response_bytes", resp.ContentLength),
+		)...)
 
 	return resp, nil
+}
+
+func redactedPath(path string) string {
+	segments := strings.Split(path, "/")
+	for i, s := range segments {
+		if len(s) >= secretSegmentLen {
+			segments[i] = "[redacted]"
+		}
+	}
+	return strings.Join(segments, "/")
 }
