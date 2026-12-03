@@ -46,5 +46,7 @@ func (h *PaymentQRHandler) ImageHandler(c *gin.Context) {
 	}
 	// A retired QR must stop answering at once, so nothing caches the image.
 	c.Header("Cache-Control", "no-store")
+	// CORSMiddleware already set a JSON Content-Type and c.Data keeps an existing one; WhatsApp refuses that image.
+	c.Header("Content-Type", "image/png")
 	c.Data(http.StatusOK, "image/png", image)
 }
