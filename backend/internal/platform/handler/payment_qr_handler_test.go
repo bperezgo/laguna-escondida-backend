@@ -26,6 +26,8 @@ func newQRRouter(t *testing.T) (*gin.Engine, *mocks.MockPaymentQRRepository) {
 	repo := mocks.NewMockPaymentQRRepository(t)
 	qrs := service.NewPaymentQRService(repo, nil, nil, nil, nil, "https://api.example.com", 0, slog.New(slog.DiscardHandler), nil)
 	router := gin.New()
+	// The app's middleware sets a JSON Content-Type on every response; the image must replace it.
+	router.Use(CORSMiddleware())
 	router.GET("/api/payments/qr/:token", NewPaymentQRHandler(qrs, slog.New(slog.DiscardHandler)).ImageHandler)
 	return router, repo
 }
@@ -45,7 +47,7 @@ func TestPaymentQRHandler_ServesThePNG(t *testing.T) {
 	rec := getQR(router, "tok-A")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+	assert.Equal(t, []string{"image/png"}, rec.Header().Values("Content-Type"), "WhatsApp refuses an image labelled application/json")
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	_, err = png.Decode(bytes.NewReader(rec.Body.Bytes()))
 	require.NoError(t, err, "a real PNG")
