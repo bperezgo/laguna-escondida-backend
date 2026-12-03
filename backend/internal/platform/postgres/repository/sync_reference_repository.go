@@ -20,9 +20,28 @@ import (
 type SyncReferenceRepository struct {
 	db *gorm.DB
 
-	suppliersMu    sync.Mutex
-	suppliersKnown bool
-	hasSuppliers   bool
+	suppliers        schemaProbe
+	availableToAgent schemaProbe
+}
+
+// schemaProbe answers one schema question once per process: the schema only changes at boot,
+// before the edge trim or after it, never while the box is serving.
+type schemaProbe struct {
+	mu      sync.Mutex
+	known   bool
+	present bool
+}
+
+func (p *schemaProbe) check(db *gorm.DB, query string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.known {
+		if err := db.Raw(query).Scan(&p.present).Error; err != nil {
+			return false, err
+		}
+		p.known = true
+	}
+	return p.present, nil
 }
 
 func NewSyncReferenceRepository(db *gorm.DB) *SyncReferenceRepository {
@@ -48,6 +67,7 @@ func (r *SyncReferenceRepository) FindChangedProducts(ctx context.Context, since
 
 	out := make([]dto.ProductSyncPayload, len(models))
 	for i, m := range models {
+		available := m.AvailableToAgent
 		out[i] = dto.ProductSyncPayload{
 			ID:                  m.ID,
 			Name:                m.Name,
@@ -66,6 +86,7 @@ func (r *SyncReferenceRepository) FindChangedProducts(ctx context.Context, since
 			CreatedAt:           m.CreatedAt,
 			UpdatedAt:           m.UpdatedAt,
 			DeletedAt:           m.DeletedAt,
+			AvailableToAgent:    &available,
 		}
 	}
 	return out, nil
@@ -273,17 +294,30 @@ func (r *SyncReferenceRepository) UpsertProducts(ctx context.Context, products [
 			CreatedAt:           p.CreatedAt,
 			UpdatedAt:           p.UpdatedAt,
 			DeletedAt:           p.DeletedAt,
+			AvailableToAgent:    p.AvailableToAgent == nil || *p.AvailableToAgent,
 		}
 	}
 
-	if err := db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "id"}},
-		Where:   postgres.SameOrganization("products"),
-		DoUpdates: clause.AssignmentColumns([]string{
-			"name", "category", "product_type", "unit_of_measure", "version", "unit_price",
-			"vat", "vat_amount", "ico", "ico_amount", "description", "sku",
-			"total_price_with_taxes", "updated_at", "deleted_at",
-		}),
+	columns := []string{
+		"name", "category", "product_type", "unit_of_measure", "version", "unit_price",
+		"vat", "vat_amount", "ico", "ico_amount", "description", "sku",
+		"total_price_with_taxes", "updated_at", "deleted_at",
+	}
+	hasFlag, err := r.availableToAgentColumnPresent(db)
+	if err != nil {
+		return err
+	}
+	query := db
+	if hasFlag {
+		columns = append(columns, "available_to_agent")
+	} else {
+		query = query.Omit("available_to_agent")
+	}
+
+	if err := query.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		Where:     postgres.SameOrganization("products"),
+		DoUpdates: clause.AssignmentColumns(columns),
 	}).Create(&models).Error; err != nil {
 		return fmt.Errorf("upsert products: %w", err)
 	}
@@ -404,18 +438,22 @@ func (r *SyncReferenceRepository) UpsertSuppliers(ctx context.Context, suppliers
 	return nil
 }
 
-// suppliersTablePresent is checked once per process: the schema only changes at boot, before
-// the edge trim or after it, never while the box is serving.
 func (r *SyncReferenceRepository) suppliersTablePresent(db *gorm.DB) (bool, error) {
-	r.suppliersMu.Lock()
-	defer r.suppliersMu.Unlock()
-	if !r.suppliersKnown {
-		if err := db.Raw("SELECT to_regclass('public.suppliers') IS NOT NULL").Scan(&r.hasSuppliers).Error; err != nil {
-			return false, fmt.Errorf("check suppliers table: %w", err)
-		}
-		r.suppliersKnown = true
+	present, err := r.suppliers.check(db, "SELECT to_regclass('public.suppliers') IS NOT NULL")
+	if err != nil {
+		return false, fmt.Errorf("check suppliers table: %w", err)
 	}
-	return r.hasSuppliers, nil
+	return present, nil
+}
+
+// A box whose trim was blocked stays at the shared version and never gets the column.
+func (r *SyncReferenceRepository) availableToAgentColumnPresent(db *gorm.DB) (bool, error) {
+	present, err := r.availableToAgent.check(db, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'products' AND column_name = 'available_to_agent')`)
+	if err != nil {
+		return false, fmt.Errorf("check products.available_to_agent column: %w", err)
+	}
+	return present, nil
 }
 
 func (r *SyncReferenceRepository) UpsertProductResponsibilities(ctx context.Context, responsibilities []dto.ProductResponsibilitySyncPayload) error {

@@ -32,8 +32,8 @@ func tilapiaSlots() []dto.PlateOptionSlot {
 
 func TestListMenu_FlagsPlatesWithSlots(t *testing.T) {
 	backend := newFakeBackend(t)
-	backend.products = []*dto.Product{{ID: tilapia, Name: "Tilapia", ProductType: dto.ProductTypeComposite}}
-	backend.slots[tilapia] = tilapiaSlots()
+	hasSlots := true
+	backend.products = []*dto.Product{{ID: tilapia, Name: "Tilapia", ProductType: dto.ProductTypeComposite, HasOptionSlots: &hasSlots}}
 	cs := connectCustomer(t, backend, nil)
 
 	text, isErr := call(t, cs, "list_menu", nil)

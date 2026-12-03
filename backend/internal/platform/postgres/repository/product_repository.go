@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"laguna-escondida/backend/internal/domain/aggregate/product"
@@ -15,6 +16,8 @@ import (
 
 type ProductRepository struct {
 	db *gorm.DB
+	// A box whose trim was blocked stays at the shared version, without plate_option_slots.
+	optionSlots schemaProbe
 }
 
 func NewProductRepository(db *gorm.DB) ports.ProductRepository {
@@ -40,6 +43,8 @@ type productModel struct {
 	CreatedAt           time.Time       `gorm:"type:timestamp;not null;default:CURRENT_TIMESTAMP"`
 	UpdatedAt           time.Time       `gorm:"type:timestamp;not null;default:CURRENT_TIMESTAMP"`
 	DeletedAt           *time.Time      `gorm:"type:timestamp"`
+	// No default tag: GORM would drop a false value from the INSERT and the column default would store true.
+	AvailableToAgent bool `gorm:"not null;column:available_to_agent"`
 }
 
 func (productModel) TableName() string {
@@ -162,6 +167,7 @@ func newProductModel(product *product.Aggregate) *productModel {
 		TotalPriceWithTaxes: productDTO.TotalPriceWithTaxes,
 		CreatedAt:           productDTO.CreatedAt,
 		UpdatedAt:           productDTO.UpdatedAt,
+		AvailableToAgent:    productDTO.AvailableToAgent,
 	}
 }
 
@@ -186,6 +192,7 @@ func (r *ProductRepository) Update(ctx context.Context, id string, product *prod
 		"sku":                    productDTO.SKU,
 		"total_price_with_taxes": productDTO.TotalPriceWithTaxes,
 		"updated_at":             productDTO.UpdatedAt,
+		"available_to_agent":     productDTO.AvailableToAgent,
 	}
 
 	return db.
@@ -223,6 +230,9 @@ func (r *ProductRepository) FindAll(ctx context.Context, filter dto.ListProducts
 		}
 		query = query.Where("product_type IN ?", productTypes)
 	}
+	if filter.OnlyAvailableToAgent {
+		query = query.Where("available_to_agent = ?", true)
+	}
 
 	var models []productModel
 	if err := query.Find(&models).Error; err != nil {
@@ -235,6 +245,35 @@ func (r *ProductRepository) FindAll(ctx context.Context, filter dto.ListProducts
 	}
 
 	return products, nil
+}
+
+func (r *ProductRepository) FindIDsWithOptionSlots(ctx context.Context, productIDs []string) (map[string]bool, error) {
+	result := make(map[string]bool, len(productIDs))
+	if len(productIDs) == 0 {
+		return result, nil
+	}
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	present, err := r.optionSlots.check(db, "SELECT to_regclass('public.plate_option_slots') IS NOT NULL")
+	if err != nil {
+		return nil, fmt.Errorf("check plate_option_slots table: %w", err)
+	}
+	if !present {
+		return result, nil
+	}
+	var ids []string
+	if err := db.Table("plate_option_slots").
+		Distinct("composite_product_id").
+		Where("composite_product_id IN ? AND deleted_at IS NULL", productIDs).
+		Pluck("composite_product_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		result[id] = true
+	}
+	return result, nil
 }
 
 func (r *ProductRepository) toDTO(model *productModel) *dto.Product {
@@ -255,6 +294,7 @@ func (r *ProductRepository) toDTO(model *productModel) *dto.Product {
 		TotalPriceWithTaxes: model.TotalPriceWithTaxes,
 		CreatedAt:           model.CreatedAt,
 		UpdatedAt:           model.UpdatedAt,
+		AvailableToAgent:    model.AvailableToAgent,
 	}
 }
 

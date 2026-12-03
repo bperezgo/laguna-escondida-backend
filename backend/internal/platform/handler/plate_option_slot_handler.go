@@ -21,7 +21,11 @@ func NewPlateOptionSlotHandler(slotService *service.PlateOptionSlotService) *Pla
 }
 
 func (h *PlateOptionSlotHandler) GetHandler(c *gin.Context) {
-	slots, err := h.slotService.Get(c.Request.Context(), c.Param("id"))
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	slots, err := h.slotService.Get(c.Request.Context(), c.Param("id"), user)
 	if err != nil {
 		log.Printf("Error getting plate option slots: %v", err)
 		if errors.Is(err, domainError.ErrProductNotFound) {

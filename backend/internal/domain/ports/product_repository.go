@@ -26,4 +26,6 @@ type ProductRepository interface {
 	// FindPreparationResponsibilitiesByProductIDs returns at most one responsibility per product,
 	// keyed by product ID. Products without a responsibility are absent from the map.
 	FindPreparationResponsibilitiesByProductIDs(ctx context.Context, productIDs []string) (map[string]*dto.ProductPreparationResponsibility, error)
+	// FindIDsWithOptionSlots returns the given products that have at least one live option slot.
+	FindIDsWithOptionSlots(ctx context.Context, productIDs []string) (map[string]bool, error)
 }

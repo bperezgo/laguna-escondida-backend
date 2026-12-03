@@ -31,6 +31,7 @@ A user whose **only** role is `agent` (the WhatsApp agent's service user) is fur
 
 - `POST /api/orders` accepts only `takeaway` and `delivery`. A `dine_in` order (or one without `order_type`) is refused with `403 AGENT_ORDER_TYPE_NOT_ALLOWED`.
 - `PUT /api/orders/:id`, `DELETE /api/orders/:id` and `PATCH …/cancel` work only on takeaway and delivery orders **it created**. Any other order is refused with `403 ORDER_NOT_OWNED` and left untouched.
+- `POST /api/orders` and `PUT /api/orders/:id` with any line whose product has `available_to_agent: false` (see [products.md](products.md#the-agent-role)) are refused with `422 PRODUCT_NOT_AVAILABLE_TO_AGENT`, and nothing is created or changed. This holds even for an order taken before the product was hidden.
 
 ```json
 {
@@ -390,6 +391,15 @@ The line is worth `32000`; `total_amount` adds zone Centro's `5000` fee.
 }
 ```
 
+**422 Unprocessable Entity** — an agent-only caller sent a product that is not available to the agent (see [The agent role](#the-agent-role)); nothing is written
+
+```json
+{
+  "error": "A product in the order is not offered for takeaway or delivery",
+  "code": "PRODUCT_NOT_AVAILABLE_TO_AGENT"
+}
+```
+
 **422 Unprocessable Entity** — an agent order in an organization without payment links configured (see [Payment links](#payment-links-agent-orders))
 
 ```json
@@ -535,6 +545,15 @@ Updates an existing order's products, description, and/or temporal identifier. S
 ```json
 {
   "error": "One or more products not found"
+}
+```
+
+**422 Unprocessable Entity** — an agent-only caller sent a product that is not available to the agent (see [The agent role](#the-agent-role)); nothing is written
+
+```json
+{
+  "error": "A product in the order is not offered for takeaway or delivery",
+  "code": "PRODUCT_NOT_AVAILABLE_TO_AGENT"
 }
 ```
 

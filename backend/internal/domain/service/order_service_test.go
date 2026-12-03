@@ -61,6 +61,7 @@ func createTestProduct(id, name, category string, version int, price, vat float6
 		SKU:                 "SKU001",
 		CreatedAt:           time.Now(),
 		UpdatedAt:           time.Now(),
+		AvailableToAgent:    true,
 	}
 }
 

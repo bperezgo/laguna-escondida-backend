@@ -655,6 +655,28 @@ curl -X GET "$BASE_URL/products/PRODUCT_ID" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+### Take a Product off the Agent's Menu (cloud only)
+
+Omitting `available_to_agent` on an update keeps the stored value.
+
+```bash
+curl -X PUT "$BASE_URL/products/PRODUCT_ID" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Limonada vaso",
+    "category": "Bebidas",
+    "product_type": "SELLABLE",
+    "unit_of_measure": "unit",
+    "sku": "BAR-LIM-VAS",
+    "total_price_with_taxes": "5000",
+    "vat": "0",
+    "ico": "8",
+    "taxes_format": "percentage",
+    "available_to_agent": false
+  }'
+```
+
 ### Delete Product
 
 ```bash

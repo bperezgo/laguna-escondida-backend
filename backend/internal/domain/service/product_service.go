@@ -8,6 +8,7 @@ import (
 	"laguna-escondida/backend/internal/domain/aggregate/product"
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
+	"laguna-escondida/backend/internal/domain/permissions"
 	"laguna-escondida/backend/internal/domain/ports"
 
 	"github.com/google/uuid"
@@ -171,8 +172,10 @@ func (s *ProductService) DeleteProduct(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListProducts returns all non-deleted products, optionally filtered by product type
-func (s *ProductService) ListProducts(ctx context.Context, filter dto.ListProductsRequest) ([]*dto.Product, error) {
+// ListProducts returns all non-deleted products, optionally filtered by product type.
+// An agent-only caller sees only the products available to the agent.
+func (s *ProductService) ListProducts(ctx context.Context, filter dto.ListProductsRequest, user dto.UserDomain) ([]*dto.Product, error) {
+	filter.OnlyAvailableToAgent = permissions.IsAgentOnly(user.RoleIDs)
 	products, err := s.productRepo.FindAll(ctx, filter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list products: %w", err)
@@ -182,14 +185,22 @@ func (s *ProductService) ListProducts(ctx context.Context, filter dto.ListProduc
 		return nil, fmt.Errorf("failed to list products: %w", err)
 	}
 
+	if err := s.attachHasOptionSlots(ctx, products); err != nil {
+		return nil, fmt.Errorf("failed to list products: %w", err)
+	}
+
 	return products, nil
 }
 
-// GetProductByID returns a product by its ID
-func (s *ProductService) GetProductByID(ctx context.Context, id string) (*dto.Product, error) {
+// GetProductByID returns a product by its ID. A product hidden from the agent reads as
+// not found for an agent-only caller, exactly like a missing one.
+func (s *ProductService) GetProductByID(ctx context.Context, id string, user dto.UserDomain) (*dto.Product, error) {
 	product, err := s.productRepo.FindByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", domainError.ErrProductNotFound, err)
+	}
+	if hiddenFromCaller(product, user) {
+		return nil, fmt.Errorf("%w: hidden from the agent", domainError.ErrProductNotFound)
 	}
 
 	if err := s.attachResponsibilities(ctx, []*dto.Product{product}); err != nil {
@@ -197,6 +208,29 @@ func (s *ProductService) GetProductByID(ctx context.Context, id string) (*dto.Pr
 	}
 
 	return product, nil
+}
+
+func hiddenFromCaller(product *dto.Product, user dto.UserDomain) bool {
+	return !product.AvailableToAgent && permissions.IsAgentOnly(user.RoleIDs)
+}
+
+func (s *ProductService) attachHasOptionSlots(ctx context.Context, products []*dto.Product) error {
+	if len(products) == 0 {
+		return nil
+	}
+	ids := make([]string, len(products))
+	for i, p := range products {
+		ids[i] = p.ID
+	}
+	withSlots, err := s.productRepo.FindIDsWithOptionSlots(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, p := range products {
+		has := withSlots[p.ID]
+		p.HasOptionSlots = &has
+	}
+	return nil
 }
 
 // attachResponsibilities enriches the given products with their single preparation

@@ -10,6 +10,7 @@ import type {
 import ProductList from "@/components/products/ProductList";
 import ProductForm from "@/components/products/ProductForm";
 import { takenSkus } from "@/lib/products/sku";
+import { showAgentAvailability } from "@/lib/products/agentAvailability";
 import Link from "next/link";
 import { PermissionGate } from "@/components/permissions";
 import { PERMISSIONS, usePermissions } from "@/lib/permissions";
@@ -22,7 +23,7 @@ interface ProductsPageClientProps {
 export default function ProductsPageClient({
   initialProducts,
 }: ProductsPageClientProps) {
-  const { isLoading: permissionsLoading, isEdge, hasPermission } = usePermissions();
+  const { isLoading: permissionsLoading, isEdge, hasPermission, organization } = usePermissions();
   const gridLink = showGridLink({
     isLoading: permissionsLoading,
     isEdge,
@@ -243,6 +244,7 @@ export default function ProductsPageClient({
             onCancel={handleCancel}
             isLoading={formLoading}
             takenSkus={organizationSkus}
+            showAgentAvailability={showAgentAvailability(isEdge, organization?.plan)}
           />
         )}
       </div>

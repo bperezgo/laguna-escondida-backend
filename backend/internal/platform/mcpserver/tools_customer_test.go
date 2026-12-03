@@ -463,9 +463,10 @@ func TestCustomerTools_ForeignSenderIsReadAsInternational(t *testing.T) {
 func TestListMenu_OnlySellableWithOptionsFlag(t *testing.T) {
 	backend := newFakeBackend(t)
 	desc := "Con arroz y patacón"
+	withSlots, withoutSlots := true, false
 	backend.products = []*dto.Product{
-		{ID: "plate", Name: "Bandeja", Category: "Platos", ProductType: dto.ProductTypeComposite, Description: &desc, TotalPriceWithTaxes: decimal.NewFromInt(32000)},
-		{ID: "simple-plate", Name: "Arepa", Category: "Platos", ProductType: dto.ProductTypeComposite, TotalPriceWithTaxes: decimal.NewFromInt(9000)},
+		{ID: "plate", Name: "Bandeja", Category: "Platos", ProductType: dto.ProductTypeComposite, Description: &desc, TotalPriceWithTaxes: decimal.NewFromInt(32000), HasOptionSlots: &withSlots},
+		{ID: "simple-plate", Name: "Arepa", Category: "Platos", ProductType: dto.ProductTypeComposite, TotalPriceWithTaxes: decimal.NewFromInt(9000), HasOptionSlots: &withoutSlots},
 		{ID: "soda", Name: "Gaseosa", Category: "Bebidas", ProductType: dto.ProductTypeSellable, TotalPriceWithTaxes: decimal.NewFromInt(5000)},
 		{ID: "tomato", Name: "Tomate", Category: "Insumos", ProductType: dto.ProductTypeIngredient},
 	}
@@ -488,7 +489,64 @@ func TestListMenu_OnlySellableWithOptionsFlag(t *testing.T) {
 	assert.False(t, byID["soda"].HasSideDishOptions)
 	assert.True(t, byID["plate"].Price.Equal(decimal.NewFromInt(32000)))
 	assert.Equal(t, "product_type=SELLABLE%2CCOMPOSITE%2CBOTH", backend.requestsTo(http.MethodGet, "/api/products")[0].Query)
-	assert.Empty(t, backend.requestsTo(http.MethodGet, "/api/products/soda"), "only composites are asked for options")
+	assert.Empty(t, backend.requestsTo(http.MethodGet, "/api/products/plate/option-slots"), "the list says which plates have options")
+	var productReads int
+	for _, r := range backend.recorded() {
+		if r.Path == "/api/products" {
+			productReads++
+		}
+	}
+	assert.Equal(t, 1, productReads, "one backend call builds the menu")
+	assert.Len(t, backend.recorded(), 1, "and nothing else")
+}
+
+func productNotOffered(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_, _ = w.Write([]byte(`{"error":"A product in the order is not offered for takeaway or delivery","code":"PRODUCT_NOT_AVAILABLE_TO_AGENT"}`))
+}
+
+func assertProductNotOffered(t *testing.T, text string, isErr bool) {
+	t.Helper()
+	require.True(t, isErr, text)
+	assert.Contains(t, text, "not offered for takeaway or delivery")
+	assert.Contains(t, text, "list_menu")
+	assert.NotContains(t, text, "outside delivery zone")
+}
+
+func TestCreateDeliveryOrder_ProductNotOffered(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/orders" {
+			return false
+		}
+		productNotOffered(w)
+		return true
+	}
+	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+
+	text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
+
+	assertProductNotOffered(t, text, isErr)
+}
+
+func TestUpdateMyOrder_ProductNotOffered(t *testing.T) {
+	backend := newFakeBackend(t)
+	own, _, _ := ordersOfTwoCustomers(backend)
+	backend.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPut || r.URL.Path != "/api/orders/"+own {
+			return false
+		}
+		productNotOffered(w)
+		return true
+	}
+	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": own, "lines": []map[string]any{
+		{"product_id": "prod-Limonada", "quantity": 1},
+	}})
+
+	assertProductNotOffered(t, text, isErr)
 }
 
 func TestGetSideDishOptions_NothingToChoose(t *testing.T) {

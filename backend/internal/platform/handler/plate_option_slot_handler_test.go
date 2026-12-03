@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"laguna-escondida/backend/internal/domain/dto"
+	"laguna-escondida/backend/internal/domain/permissions"
 	"laguna-escondida/backend/internal/domain/ports/mocks"
 	"laguna-escondida/backend/internal/domain/service"
 
@@ -34,6 +35,10 @@ func slotRouter(t *testing.T) (*gin.Engine, slotHandlerMocks) {
 	}
 	h := NewPlateOptionSlotHandler(service.NewPlateOptionSlotService(m.slots, m.products))
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("user_id", "manager-1")
+		c.Set("role_ids", []int{permissions.RoleManager})
+	})
 	router.GET("/api/products/:id/option-slots", h.GetHandler)
 	router.PUT("/api/products/:id/option-slots", h.ReplaceHandler)
 	return router, m

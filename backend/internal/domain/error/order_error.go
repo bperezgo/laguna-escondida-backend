@@ -27,6 +27,8 @@ var (
 var (
 	ErrAgentOrderTypeNotAllowed = errors.New("the agent can only take takeaway and delivery orders")
 	ErrOrderNotOwnedByAgent     = errors.New("the agent can only change takeaway and delivery orders it created")
+	// ErrProductNotAvailableToAgent: staff took the product off the agent's menu.
+	ErrProductNotAvailableToAgent = errors.New("the agent cannot sell a product that is not available to it")
 	// ErrPaymentLinksNotConfigured: an agent order is paid only through Wompi, so none is taken without it.
 	ErrPaymentLinksNotConfigured = errors.New("payment links are not configured for this organization")
 	// ErrPaymentReviewNotAllowed: only an unpaid, unvoided manual agent order can be marked under review.

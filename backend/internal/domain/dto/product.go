@@ -46,6 +46,9 @@ type Product struct {
 	// PreparationResponsibility is the product's single preparation area + priority,
 	// or nil when the product has no responsibility. Populated on product reads only.
 	PreparationResponsibility *ProductPreparationResponsibility `json:"preparation_responsibility,omitempty"`
+	AvailableToAgent          bool                              `json:"available_to_agent"`
+	// HasOptionSlots is set on list reads only; nil leaves it out of single reads.
+	HasOptionSlots *bool `json:"has_option_slots,omitempty"`
 }
 
 type CreateProductRequest struct {
@@ -62,6 +65,8 @@ type CreateProductRequest struct {
 	// PreparationResponsibility, when provided, creates the product's preparation
 	// responsibility (area + priority) atomically with the product.
 	PreparationResponsibility OptionalResponsibility `json:"preparation_responsibility"`
+	// AvailableToAgent nil means available.
+	AvailableToAgent *bool `json:"available_to_agent"`
 }
 
 type UpdateProductRequest struct {
@@ -79,6 +84,8 @@ type UpdateProductRequest struct {
 	// PreparationResponsibility reconciles the product's responsibility atomically
 	// with the update: absent = leave as-is, null = remove, object = create/update.
 	PreparationResponsibility OptionalResponsibility `json:"preparation_responsibility"`
+	// AvailableToAgent nil keeps the stored value, so clients that omit it can't hide a product.
+	AvailableToAgent *bool `json:"available_to_agent"`
 }
 
 type ProductListResponse struct {
@@ -90,6 +97,8 @@ type ProductListResponse struct {
 // An empty ProductTypes slice means no product_type filtering is applied.
 type ListProductsRequest struct {
 	ProductTypes []ProductType `json:"product_types,omitempty"`
+	// OnlyAvailableToAgent is set by the service from the caller's role, never from the request.
+	OnlyAvailableToAgent bool `json:"-"`
 }
 
 type CreateProductResponsibilityRequest struct {
