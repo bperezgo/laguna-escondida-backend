@@ -99,7 +99,7 @@ func TestBillingSetupHandler_State_CardEntryOn(t *testing.T) {
 	d.billing.EXPECT().Get(mock.Anything, testOrganizationID).Return(&dto.OrganizationBilling{Period: "annual"}, true, nil)
 	d.provider.EXPECT().Terms(mock.Anything).Return(dto.WompiMerchantTerms{
 		TermsURL: "https://wompi.co/terms.pdf", PersonalDataURL: "https://wompi.co/data.pdf",
-		AcceptanceToken: "acc-1", PersonalAuthToken: "acc-2", Email: "merchant@example.com",
+		AcceptanceToken: "acc-1", PersonalAuthToken: "acc-2",
 	}, nil)
 
 	rec := d.do(http.MethodGet, "/api/billing/setup", "")

@@ -16,7 +16,8 @@ import (
 func (f *fakeWompi) serveQR(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/merchants/"):
-		_, _ = fmt.Fprint(w, `{"data":{"email":"restaurante@example.com",
+		// Wompi's public merchant endpoint masks the merchant's email.
+		_, _ = fmt.Fprint(w, `{"data":{"email":"r***@example.com",
 			"presigned_acceptance":{"acceptance_token":"acc-`+uuid.NewString()[:8]+`","permalink":"https://wompi.com/terms.pdf"},
 			"presigned_personal_data_auth":{"acceptance_token":"per-`+uuid.NewString()[:8]+`","permalink":"https://wompi.com/data.pdf"}}}`)
 		return true
@@ -26,10 +27,16 @@ func (f *fakeWompi) serveQR(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		var body struct {
-			Reference string `json:"reference"`
+			Reference     string `json:"reference"`
+			CustomerEmail string `json:"customer_email"`
 		}
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &body)
+		if !strings.Contains(body.CustomerEmail, "@") || strings.Contains(body.CustomerEmail, "*") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = fmt.Fprint(w, `{"error":{"type":"INPUT_VALIDATION_ERROR","messages":{"customer_email":["Email inválido"]}}}`)
+			return true
+		}
 		id := "tx-" + uuid.NewString()[:8]
 		if f.transactions == nil {
 			f.transactions = map[string]string{}

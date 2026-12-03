@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"laguna-escondida/backend/internal/domain/permissions"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +28,9 @@ type qrOrder struct {
 // putQRKeys sets the Wompi keys with the QR pair, the way the operator does.
 func (c *cloud) putQRKeys(r *restaurant) {
 	c.t.Helper()
+	// The QR's payer email is the admin's, as every signed-up organization has one.
+	adminID := seedUser(c.t, r.orgID, permissions.RoleAdmin)
+	require.NoError(c.t, cloudDB.Exec("UPDATE users SET email = ? WHERE id = ?", "admin-"+adminID[:8]+"@example.com", adminID).Error)
 	resp := c.call(http.MethodPut, "/api/platform/organizations/"+r.orgID+"/integrations/wompi", map[string]string{"X-API-Key": adminAPIKey},
 		map[string]string{"private_key": privateKey, "events_secret": eventsSecret, "public_key": "pub_test_accept", "integrity_secret": "test_integrity_accept"})
 	require.Equal(c.t, http.StatusOK, resp.status, string(resp.body))

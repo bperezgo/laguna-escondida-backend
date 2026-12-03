@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const merchantAnswer = `{"data":{"email":"restaurante@example.com",
+const merchantAnswer = `{"data":{"email":"r***@example.com",
 	"presigned_acceptance":{"acceptance_token":"acc-1","permalink":"https://wompi.com/terms.pdf","type":"END_USER_POLICY"},
 	"presigned_personal_data_auth":{"acceptance_token":"per-1","permalink":"https://wompi.com/data.pdf","type":"PERSONAL_DATA_AUTH"}}}`
 
@@ -28,7 +28,7 @@ func TestWompiClient_MerchantTerms(t *testing.T) {
 	assert.Equal(t, "/v1/merchants/pub_test_abc", fake.path)
 	assert.Empty(t, fake.auth, "the public key is in the path, not a bearer")
 	assert.Equal(t, dto.WompiMerchantTerms{
-		TermsURL: "https://wompi.com/terms.pdf", PersonalDataURL: "https://wompi.com/data.pdf", Email: "restaurante@example.com",
+		TermsURL: "https://wompi.com/terms.pdf", PersonalDataURL: "https://wompi.com/data.pdf",
 		AcceptanceToken: "acc-1", PersonalAuthToken: "per-1",
 	}, terms)
 }

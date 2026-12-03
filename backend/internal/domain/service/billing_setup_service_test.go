@@ -85,7 +85,7 @@ func TestBillingSetupService_State_CardEntryOn(t *testing.T) {
 	f.orgIs(pendingOrg())
 	f.billing.EXPECT().Get(mock.Anything, testOrgA).Return(nil, false, nil)
 	f.provider.EXPECT().Terms(mock.Anything).Return(dto.WompiMerchantTerms{
-		TermsURL: "https://wompi.co/terms.pdf", PersonalDataURL: "https://wompi.co/data.pdf", Email: "merchant@example.com",
+		TermsURL: "https://wompi.co/terms.pdf", PersonalDataURL: "https://wompi.co/data.pdf",
 		AcceptanceToken: "acc-1", PersonalAuthToken: "acc-2",
 	}, nil)
 
