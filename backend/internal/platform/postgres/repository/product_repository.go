@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"laguna-escondida/backend/internal/domain/aggregate/product"
@@ -15,6 +16,8 @@ import (
 
 type ProductRepository struct {
 	db *gorm.DB
+	// A box whose trim was blocked stays at the shared version, without plate_option_slots.
+	optionSlots schemaProbe
 }
 
 func NewProductRepository(db *gorm.DB) ports.ProductRepository {
@@ -252,6 +255,13 @@ func (r *ProductRepository) FindIDsWithOptionSlots(ctx context.Context, productI
 	db, err := postgres.TenantDB(ctx, r.db)
 	if err != nil {
 		return nil, err
+	}
+	present, err := r.optionSlots.check(db, "SELECT to_regclass('public.plate_option_slots') IS NOT NULL")
+	if err != nil {
+		return nil, fmt.Errorf("check plate_option_slots table: %w", err)
+	}
+	if !present {
+		return result, nil
 	}
 	var ids []string
 	if err := db.Table("plate_option_slots").

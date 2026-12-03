@@ -178,3 +178,49 @@ func TestAgentMenu_ManagerOrdersHiddenProduct(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, resp.status, string(resp.body))
 }
+
+func productBody(sku string, available *bool) map[string]any {
+	body := map[string]any{
+		"name": "Limonada vaso", "category": "Bebidas", "product_type": "SELLABLE", "unit_of_measure": "unit",
+		"sku": sku, "total_price_with_taxes": "5000", "vat": "0", "ico": "8", "taxes_format": "percentage",
+	}
+	if available != nil {
+		body["available_to_agent"] = *available
+	}
+	return body
+}
+
+func storedAvailability(t *testing.T, id string) bool {
+	t.Helper()
+	var available bool
+	require.NoError(t, cloudDB.Raw("SELECT available_to_agent FROM products WHERE id = ?", id).Scan(&available).Error)
+	return available
+}
+
+func TestAgentMenu_FlagPersistsThroughCreateAndUpdate(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+	hidden, shown := false, true
+	sku := "SKU-" + uuid.NewString()[:8]
+
+	created := c.withKey(r.managerKey, http.MethodPost, "/api/products", productBody(sku, &hidden))
+	require.Equal(t, http.StatusCreated, created.status, string(created.body))
+	var product dto.Product
+	created.decode(t, &product)
+	assert.False(t, product.AvailableToAgent)
+	assert.False(t, storedAvailability(t, product.ID), "false is stored, not replaced by the column default")
+
+	kept := c.withKey(r.managerKey, http.MethodPut, "/api/products/"+product.ID, productBody(sku, nil))
+	require.Equal(t, http.StatusOK, kept.status, string(kept.body))
+	assert.False(t, storedAvailability(t, product.ID), "an update without the field keeps the value")
+
+	switched := c.withKey(r.managerKey, http.MethodPut, "/api/products/"+product.ID, productBody(sku, &shown))
+	require.Equal(t, http.StatusOK, switched.status, string(switched.body))
+	assert.True(t, storedAvailability(t, product.ID))
+
+	defaulted := c.withKey(r.managerKey, http.MethodPost, "/api/products", productBody("SKU-"+uuid.NewString()[:8], nil))
+	require.Equal(t, http.StatusCreated, defaulted.status, string(defaulted.body))
+	var fresh dto.Product
+	defaulted.decode(t, &fresh)
+	assert.True(t, storedAvailability(t, fresh.ID), "a product created without the field is available")
+}
