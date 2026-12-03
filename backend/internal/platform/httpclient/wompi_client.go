@@ -99,7 +99,6 @@ func (c *WompiClient) CheckoutURL(linkID string) string {
 
 type wompiMerchantResponse struct {
 	Data struct {
-		Email        string          `json:"email"`
 		Acceptance   wompiAcceptance `json:"presigned_acceptance"`
 		PersonalData wompiAcceptance `json:"presigned_personal_data_auth"`
 	} `json:"data"`
@@ -126,7 +125,7 @@ func (c *WompiClient) MerchantTerms(ctx context.Context, publicKey string) (dto.
 		return dto.WompiMerchantTerms{}, errors.New("read Wompi merchant: the terms or their tokens are missing")
 	}
 	return dto.WompiMerchantTerms{
-		TermsURL: data.Acceptance.Permalink, PersonalDataURL: data.PersonalData.Permalink, Email: data.Email,
+		TermsURL: data.Acceptance.Permalink, PersonalDataURL: data.PersonalData.Permalink,
 		AcceptanceToken: data.Acceptance.AcceptanceToken, PersonalAuthToken: data.PersonalData.AcceptanceToken,
 	}, nil
 }

@@ -182,25 +182,20 @@ func (s *PaymentQRService) ServeSVG(ctx context.Context, token string) (svg stri
 	return qr.SVG, true, nil
 }
 
-// customerEmail is what Wompi requires as the payer's email; the WhatsApp customer gives none. The
-// merchant's own when Wompi holds a valid one, else the organization's first admin's: Wompi answers 422
-// to an empty or malformed address, and the merchant endpoint may return either.
-func (s *PaymentQRService) customerEmail(ctx context.Context, log *slog.Logger, merchantEmail string) (string, bool) {
-	if email, ok := validEmail(merchantEmail); ok {
-		return email, true
-	}
+// customerEmail is the payer's email Wompi requires; the WhatsApp customer gives none. Wompi's public
+// merchant endpoint masks the merchant's own (l***@gmail.com) and refuses it, so the admin's is used.
+func (s *PaymentQRService) customerEmail(ctx context.Context, log *slog.Logger) (string, bool) {
 	admin, found, err := s.users.FirstAdminEmail(ctx)
 	if err != nil {
 		log.ErrorContext(ctx, "payment QR not created: read the admin's email", slog.Any("error", err))
 		return "", false
 	}
-	if email, ok := validEmail(admin); found && ok {
-		log.InfoContext(ctx, "payment QR uses the admin's email: Wompi's merchant email is not valid",
-			slog.Bool("merchant_email_empty", strings.TrimSpace(merchantEmail) == ""))
-		return email, true
+	email, ok := validEmail(admin)
+	if !found || !ok {
+		log.ErrorContext(ctx, "payment QR skipped: the organization has no active admin with a valid email")
+		return "", false
 	}
-	log.ErrorContext(ctx, "payment QR skipped: neither Wompi's merchant email nor an admin's is a valid email")
-	return "", false
+	return email, true
 }
 
 func validEmail(raw string) (string, bool) {
@@ -210,7 +205,8 @@ func validEmail(raw string) (string, bool) {
 		return "", false
 	}
 	at := strings.LastIndex(email, "@")
-	return email, strings.Contains(email[at+1:], ".")
+	// '*' is legal but marks a masked address like Wompi's l***@gmail.com, which Wompi itself refuses.
+	return email, strings.Contains(email[at+1:], ".") && !strings.Contains(email, "*")
 }
 
 func (s *PaymentQRService) url(qr *dto.PaymentQRTransaction) *string {
@@ -241,7 +237,7 @@ func (s *PaymentQRService) create(ctx context.Context, order *dto.OpenBill, expi
 		log.ErrorContext(ctx, "payment QR not created: Wompi's terms not read", slog.Any("error", err))
 		return nil
 	}
-	email, ok := s.customerEmail(ctx, log, merchant.Email)
+	email, ok := s.customerEmail(ctx, log)
 	if !ok {
 		return nil
 	}

@@ -29,8 +29,15 @@ type qrFixture struct {
 	provider *mocks.MockPaymentQRProvider
 	config   *mocks.MockPaymentLinkConfig
 	users    *mocks.MockUserRepository
+	admin    qrAdmin
 	now      time.Time
 	service  *PaymentQRService
+}
+
+type qrAdmin struct {
+	email string
+	found bool
+	err   error
 }
 
 func qrCredentials() dto.WompiCredentials {
@@ -44,6 +51,10 @@ func newQRFixture(t *testing.T, creds dto.WompiCredentials, wait time.Duration) 
 		users: mocks.NewMockUserRepository(t), now: time.Date(2026, 11, 24, 17, 0, 0, 0, time.UTC),
 	}
 	f.config.EXPECT().For(mock.Anything, crmOrgID).Return(creds, true, nil).Maybe()
+	f.admin = qrAdmin{email: "admin@laguna.co", found: true}
+	f.users.EXPECT().FirstAdminEmail(mock.Anything).RunAndReturn(func(context.Context) (string, bool, error) {
+		return f.admin.email, f.admin.found, f.admin.err
+	}).Maybe()
 	f.service = NewPaymentQRService(f.qrs, f.provider, f.config, crmOrganizations(t), f.users, "https://api.example.com/", wait,
 		slog.New(slog.DiscardHandler), func() time.Time { return f.now })
 	f.service.pollEvery = time.Millisecond
@@ -53,7 +64,7 @@ func newQRFixture(t *testing.T, creds dto.WompiCredentials, wait time.Duration) 
 
 func merchantFixture() dto.WompiMerchantTerms {
 	return dto.WompiMerchantTerms{
-		TermsURL: "https://wompi.com/terms.pdf", PersonalDataURL: "https://wompi.com/data.pdf", Email: "restaurante@example.com",
+		TermsURL: "https://wompi.com/terms.pdf", PersonalDataURL: "https://wompi.com/data.pdf",
 		AcceptanceToken: "acc-1", PersonalAuthToken: "per-1",
 	}
 }
@@ -71,7 +82,7 @@ func TestPaymentQRService_CreateForOrder_AQRForTheTotal(t *testing.T) {
 	f.provider.EXPECT().CreateQRTransaction(mock.Anything, linkPrivateKey, mock.MatchedBy(func(req dto.QRTransactionRequest) bool {
 		sum := sha256.Sum256([]byte(req.Reference + "4500000" + "COP" + "2026-11-24T17:30:00.000Z" + qrIntegrityFixture))
 		return req.AmountInCents == 4500000 && req.Currency == "COP" && req.AcceptanceToken == "acc-1" && req.PersonalAuthToken == "per-1" &&
-			req.CustomerEmail == "restaurante@example.com" && req.Signature == hex.EncodeToString(sum[:]) &&
+			req.CustomerEmail == "admin@laguna.co" && req.Signature == hex.EncodeToString(sum[:]) &&
 			req.ExpiresAt != nil && req.ExpiresAt.Equal(qrExpiry) && len(req.Reference) > 10
 	})).Return("12022516-1-1", nil).Once()
 	f.provider.EXPECT().QRImage(mock.Anything, linkPrivateKey, "12022516-1-1").Return(qrSVG, true, nil).Once()
@@ -117,58 +128,32 @@ func TestPaymentQRService_CreateForOrder_WompiRefusesTheQR(t *testing.T) {
 	assert.Nil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
 }
 
-func (f *qrFixture) expectCreationWithEmail(merchantEmail, wantEmail string) {
-	merchant := merchantFixture()
-	merchant.Email = merchantEmail
-	f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchant, nil).Once()
+func TestPaymentQRService_CreateForOrder_TheAdminsEmailIsTrimmed(t *testing.T) {
+	f := newQRFixture(t, qrCredentials(), time.Second)
+	f.admin.email = "  admin@laguna.co\n"
+	f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchantFixture(), nil).Once()
 	f.provider.EXPECT().CreateQRTransaction(mock.Anything, linkPrivateKey, mock.MatchedBy(func(req dto.QRTransactionRequest) bool {
-		return req.CustomerEmail == wantEmail
+		return req.CustomerEmail == "admin@laguna.co"
 	})).Return("tx-1", nil).Once()
 	f.provider.EXPECT().QRImage(mock.Anything, linkPrivateKey, "tx-1").Return(qrSVG, true, nil).Once()
 	f.qrs.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
-}
-
-func TestPaymentQRService_CreateForOrder_TheMerchantEmailIsTrimmed(t *testing.T) {
-	f := newQRFixture(t, qrCredentials(), time.Second)
-	f.expectCreationWithEmail("  restaurante@example.com\n", "restaurante@example.com")
 
 	assert.NotNil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
 }
 
-func TestPaymentQRService_CreateForOrder_AnInvalidMerchantEmailFallsBackToTheAdmins(t *testing.T) {
-	for name, merchantEmail := range map[string]string{
-		"empty":        "",
-		"blank":        "   ",
-		"no at":        "restaurante.example.com",
-		"display name": "Restaurante <restaurante@example.com>",
-		"no domain":    "restaurante@localhost",
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newQRFixture(t, qrCredentials(), time.Second)
-			f.users.EXPECT().FirstAdminEmail(mock.Anything).Return("admin@laguna.co", true, nil).Once()
-			f.expectCreationWithEmail(merchantEmail, "admin@laguna.co")
-
-			assert.NotNil(t, f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry))
-		})
-	}
-}
-
-func TestPaymentQRService_CreateForOrder_NoValidEmailAnywhere(t *testing.T) {
-	for name, admin := range map[string]struct {
-		email string
-		found bool
-		err   error
-	}{
+func TestPaymentQRService_CreateForOrder_NoAdminWithAValidEmail(t *testing.T) {
+	for name, admin := range map[string]qrAdmin{
 		"no admin with an email": {},
-		"an invalid admin email": {email: "admin", found: true},
+		"not an email":           {email: "admin", found: true},
+		"no domain":              {email: "admin@localhost", found: true},
+		"display name":           {email: "Admin <admin@laguna.co>", found: true},
+		"masked like Wompi's":    {email: "l***@gmail.com", found: true},
 		"the admin unreadable":   {err: errors.New("db down")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newQRFixture(t, qrCredentials(), time.Second)
-			merchant := merchantFixture()
-			merchant.Email = ""
-			f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchant, nil).Once()
-			f.users.EXPECT().FirstAdminEmail(mock.Anything).Return(admin.email, admin.found, admin.err).Once()
+			f.admin = admin
+			f.provider.EXPECT().MerchantTerms(mock.Anything, qrPublicKeyFixture).Return(merchantFixture(), nil).Once()
 
 			url := f.service.CreateForOrder(crmContext(), linkOrder("45000.0000", f.now), true, qrExpiry)
 

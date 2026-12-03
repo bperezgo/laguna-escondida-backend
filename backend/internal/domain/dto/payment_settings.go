@@ -60,8 +60,6 @@ type PaymentQRTransaction struct {
 type WompiMerchantTerms struct {
 	TermsURL        string
 	PersonalDataURL string
-	// Email is the merchant's own: a QR transaction needs one and the WhatsApp customer gives none.
-	Email string
 	// AcceptanceToken and PersonalAuthToken are single use: read them fresh for every transaction.
 	AcceptanceToken   string
 	PersonalAuthToken string
