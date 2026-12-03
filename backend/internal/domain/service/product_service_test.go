@@ -9,6 +9,7 @@ import (
 	"laguna-escondida/backend/internal/domain/aggregate/product"
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
+	"laguna-escondida/backend/internal/domain/permissions"
 	"laguna-escondida/backend/internal/domain/ports/mocks"
 
 	"github.com/shopspring/decimal"
@@ -645,8 +646,9 @@ func TestListProducts_Success(t *testing.T) {
 	mockRepo.On("FindAll", ctx, filter).Return(products, nil)
 	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
 		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+	mockRepo.On("FindIDsWithOptionSlots", ctx, mock.Anything).Return(map[string]bool{}, nil)
 
-	result, err := service.ListProducts(ctx, filter)
+	result, err := service.ListProducts(ctx, filter, managerUser())
 
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -670,8 +672,9 @@ func TestListProducts_FilterByProductType(t *testing.T) {
 	mockRepo.On("FindAll", ctx, filter).Return(products, nil)
 	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
 		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+	mockRepo.On("FindIDsWithOptionSlots", ctx, mock.Anything).Return(map[string]bool{}, nil)
 
-	result, err := service.ListProducts(ctx, filter)
+	result, err := service.ListProducts(ctx, filter, managerUser())
 
 	require.NoError(t, err)
 	assert.Len(t, result, 1)
@@ -687,7 +690,7 @@ func TestListProducts_EmptyList(t *testing.T) {
 	filter := dto.ListProductsRequest{}
 	mockRepo.On("FindAll", ctx, filter).Return([]*dto.Product{}, nil)
 
-	result, err := service.ListProducts(ctx, filter)
+	result, err := service.ListProducts(ctx, filter, managerUser())
 
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -703,7 +706,7 @@ func TestListProducts_RepositoryError(t *testing.T) {
 	filter := dto.ListProductsRequest{}
 	mockRepo.On("FindAll", ctx, filter).Return(nil, errors.New("database error"))
 
-	result, err := service.ListProducts(ctx, filter)
+	result, err := service.ListProducts(ctx, filter, managerUser())
 
 	require.Error(t, err)
 	assert.Nil(t, result)
@@ -724,7 +727,7 @@ func TestGetProductByID_Success(t *testing.T) {
 	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
 		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
 
-	result, err := service.GetProductByID(ctx, productID)
+	result, err := service.GetProductByID(ctx, productID, managerUser())
 
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -744,7 +747,7 @@ func TestGetProductByID_ProductNotFound(t *testing.T) {
 
 	mockRepo.On("FindByID", ctx, productID).Return(nil, errors.New("not found"))
 
-	result, err := service.GetProductByID(ctx, productID)
+	result, err := service.GetProductByID(ctx, productID, managerUser())
 
 	require.Error(t, err)
 	assert.Nil(t, result)
@@ -997,4 +1000,187 @@ func TestCreateProduct_SKUFormat_GeneratedShape(t *testing.T) {
 			mockRepo.AssertNotCalled(t, "Create")
 		})
 	}
+}
+
+func TestCreateProduct_AvailableToAgentDefaultsTrue(t *testing.T) {
+	cases := []struct {
+		name string
+		in   *bool
+		want bool
+	}{
+		{"absent means available", nil, true},
+		{"explicit false hides it", boolPtr(false), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			service, mockRepo := createTestProductService(t)
+			req := &dto.CreateProductRequest{
+				Name: "Bandeja", Category: "Platos", ProductType: "SELLABLE", UnitOfMeasure: "unit",
+				TotalPriceWithTaxes: "30000", VAT: "0", ICO: "8", TaxesFormat: "percentage", SKU: "BANDEJA",
+				AvailableToAgent: tc.in,
+			}
+			mockRepo.On("Create", ctx, mock.MatchedBy(func(p *product.Aggregate) bool {
+				return p.ToDTO().AvailableToAgent == tc.want
+			})).Return(nil)
+
+			result, err := service.CreateProduct(ctx, req)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, result.AvailableToAgent)
+		})
+	}
+}
+
+func TestUpdateProduct_AvailableToAgentNilKeepsValue(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	existing := createTestProductDTO("product-1", "Limonada", "Bebidas", 1, 5000, 0, 0.08)
+	existing.AvailableToAgent = false
+	req := &dto.UpdateProductRequest{
+		Name: "Limonada", Category: "Bebidas", ProductType: "SELLABLE", UnitOfMeasure: "unit",
+		TotalPriceWithTaxes: "6000", VAT: "0", ICO: "8", TaxesFormat: "percentage", SKU: "SKU001",
+	}
+	mockRepo.On("FindByID", ctx, "product-1").Return(existing, nil)
+	mockRepo.On("Update", ctx, "product-1", mock.MatchedBy(func(p *product.Aggregate) bool {
+		return !p.ToDTO().AvailableToAgent
+	})).Return(nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+
+	result, err := service.UpdateProduct(ctx, "product-1", req)
+
+	require.NoError(t, err)
+	assert.False(t, result.AvailableToAgent)
+}
+
+func TestUpdateProduct_AvailableToAgentSet(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	existing := createTestProductDTO("product-1", "Limonada", "Bebidas", 1, 5000, 0, 0.08)
+	existing.AvailableToAgent = true
+	req := &dto.UpdateProductRequest{
+		Name: "Limonada", Category: "Bebidas", ProductType: "SELLABLE", UnitOfMeasure: "unit",
+		TotalPriceWithTaxes: "5000", VAT: "0", ICO: "8", TaxesFormat: "percentage", SKU: "SKU001",
+		AvailableToAgent: boolPtr(false),
+	}
+	mockRepo.On("FindByID", ctx, "product-1").Return(existing, nil)
+	mockRepo.On("Update", ctx, "product-1", mock.MatchedBy(func(p *product.Aggregate) bool {
+		return !p.ToDTO().AvailableToAgent
+	})).Return(nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+
+	result, err := service.UpdateProduct(ctx, "product-1", req)
+
+	require.NoError(t, err)
+	assert.False(t, result.AvailableToAgent)
+}
+
+func managerUser() dto.UserDomain {
+	return dto.UserDomain{ID: "manager-1", RoleIDs: []int{permissions.RoleManager}}
+}
+
+func expectListedProducts(ctx context.Context, mockRepo *mocks.MockProductRepository, onlyAvailable bool, products []*dto.Product) {
+	mockRepo.On("FindAll", ctx, dto.ListProductsRequest{OnlyAvailableToAgent: onlyAvailable}).Return(products, nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+	mockRepo.On("FindIDsWithOptionSlots", ctx, mock.Anything).Return(map[string]bool{}, nil)
+}
+
+func TestListProducts_AgentOnlyFiltersHidden(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	expectListedProducts(ctx, mockRepo, true, []*dto.Product{createTestProductDTO("p1", "Bandeja", "Platos", 1, 30000, 0, 0.08)})
+
+	_, err := service.ListProducts(ctx, dto.ListProductsRequest{}, agentUser("agent-1"))
+
+	require.NoError(t, err)
+	mockRepo.AssertCalled(t, "FindAll", ctx, dto.ListProductsRequest{OnlyAvailableToAgent: true})
+}
+
+func TestListProducts_StaffSeesAll(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	expectListedProducts(ctx, mockRepo, false, []*dto.Product{createTestProductDTO("p1", "Bandeja", "Platos", 1, 30000, 0, 0.08)})
+
+	// A handler-supplied true is ignored: the role decides.
+	_, err := service.ListProducts(ctx, dto.ListProductsRequest{OnlyAvailableToAgent: true}, managerUser())
+
+	require.NoError(t, err)
+	mockRepo.AssertCalled(t, "FindAll", ctx, dto.ListProductsRequest{OnlyAvailableToAgent: false})
+}
+
+func TestListProducts_AgentAndManagerSeesAll(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	expectListedProducts(ctx, mockRepo, false, []*dto.Product{createTestProductDTO("p1", "Bandeja", "Platos", 1, 30000, 0, 0.08)})
+	user := dto.UserDomain{ID: "u1", RoleIDs: []int{permissions.RoleAgent, permissions.RoleManager}}
+
+	_, err := service.ListProducts(ctx, dto.ListProductsRequest{}, user)
+
+	require.NoError(t, err)
+	mockRepo.AssertCalled(t, "FindAll", ctx, dto.ListProductsRequest{OnlyAvailableToAgent: false})
+}
+
+func TestListProducts_SetsHasOptionSlots(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	plate := createTestProductDTO("plate", "Tilapia", "Platos", 1, 30000, 0, 0.08)
+	soda := createTestProductDTO("soda", "Gaseosa", "Bebidas", 1, 4000, 0, 0.08)
+	mockRepo.On("FindAll", ctx, dto.ListProductsRequest{}).Return([]*dto.Product{plate, soda}, nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+	mockRepo.On("FindIDsWithOptionSlots", ctx, []string{"plate", "soda"}).Return(map[string]bool{"plate": true}, nil)
+
+	result, err := service.ListProducts(ctx, dto.ListProductsRequest{}, managerUser())
+
+	require.NoError(t, err)
+	require.Len(t, result, 2)
+	require.NotNil(t, result[0].HasOptionSlots)
+	require.NotNil(t, result[1].HasOptionSlots)
+	assert.True(t, *result[0].HasOptionSlots)
+	assert.False(t, *result[1].HasOptionSlots)
+}
+
+func TestListProducts_OptionSlotLookupFails(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	mockRepo.On("FindAll", ctx, dto.ListProductsRequest{}).Return([]*dto.Product{createTestProductDTO("p1", "Bandeja", "Platos", 1, 30000, 0, 0.08)}, nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+	mockRepo.On("FindIDsWithOptionSlots", ctx, mock.Anything).Return(nil, errors.New("db down"))
+
+	_, err := service.ListProducts(ctx, dto.ListProductsRequest{}, managerUser())
+
+	require.Error(t, err)
+}
+
+func TestGetProductByID_AgentHiddenIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	hidden := createTestProductDTO("p1", "Limonada vaso", "Bebidas", 1, 5000, 0, 0.08)
+	hidden.AvailableToAgent = false
+	mockRepo.On("FindByID", ctx, "p1").Return(hidden, nil)
+
+	result, err := service.GetProductByID(ctx, "p1", agentUser("agent-1"))
+
+	assert.Nil(t, result)
+	assert.True(t, errors.Is(err, domainError.ErrProductNotFound))
+}
+
+func TestGetProductByID_ManagerSeesHidden(t *testing.T) {
+	ctx := context.Background()
+	service, mockRepo := createTestProductService(t)
+	hidden := createTestProductDTO("p1", "Limonada vaso", "Bebidas", 1, 5000, 0, 0.08)
+	hidden.AvailableToAgent = false
+	mockRepo.On("FindByID", ctx, "p1").Return(hidden, nil)
+	mockRepo.On("FindPreparationResponsibilitiesByProductIDs", ctx, mock.Anything).
+		Return(map[string]*dto.ProductPreparationResponsibility{}, nil)
+
+	result, err := service.GetProductByID(ctx, "p1", managerUser())
+
+	require.NoError(t, err)
+	assert.False(t, result.AvailableToAgent)
+	assert.Nil(t, result.HasOptionSlots, "single reads omit has_option_slots")
 }

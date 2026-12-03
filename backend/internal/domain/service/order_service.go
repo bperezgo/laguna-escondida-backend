@@ -268,6 +268,9 @@ func (s *OrderService) CreateOrder(
 		if len(products) != len(uniqueProductIDs) {
 			return nil, orderError.ErrProductNotFound
 		}
+		if agent && anyHiddenFromAgent(products) {
+			return nil, orderError.ErrProductNotAvailableToAgent
+		}
 
 		responsibilities, err := s.openBillRepo.GetProductPreparationResponsibilities(ctx, uniqueProductIDs)
 		if err != nil {
@@ -738,6 +741,10 @@ func (s *OrderService) appendOpenBillDeleteOutbox(ctx context.Context, openBillI
 	})
 }
 
+func anyHiddenFromAgent(products []*dto.Product) bool {
+	return lo.SomeBy(products, func(p *dto.Product) bool { return !p.AvailableToAgent })
+}
+
 // UpdateOrder updates an existing open order with new products and quantities
 // If product is new, creates it with quantity
 // If product exists with different quantity, updates the quantity
@@ -772,6 +779,9 @@ func (s *OrderService) UpdateOrder(ctx context.Context, openBillID string, req *
 
 		if len(products) != len(uniqueProductIDs) {
 			return nil, orderError.ErrProductNotFound
+		}
+		if permissions.IsAgentOnly(user.RoleIDs) && anyHiddenFromAgent(products) {
+			return nil, orderError.ErrProductNotAvailableToAgent
 		}
 
 		responsibilities, err := s.openBillRepo.GetProductPreparationResponsibilities(ctx, uniqueProductIDs)

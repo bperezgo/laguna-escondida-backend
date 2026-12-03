@@ -8,6 +8,7 @@ import (
 	"laguna-escondida/backend/internal/domain/dto"
 	orderError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/domain/permissions"
+	"laguna-escondida/backend/internal/domain/ports/mocks"
 
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -176,4 +177,61 @@ func TestOrderService_DeleteOrder_AgentScope(t *testing.T) {
 			openBills.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 		})
 	}
+}
+
+func hiddenProduct(id string) *dto.Product {
+	p := createTestProduct(id, "Limonada vaso", "Bebidas", 1, 5000, 0)
+	p.AvailableToAgent = false
+	return p
+}
+
+func lineFor(productID string) []dto.OrderProductItem {
+	return []dto.OrderProductItem{{OpenBillProductID: uuidPlaceholder2, ProductID: productID, Quantity: 1}}
+}
+
+func TestOrderService_CreateOrder_AgentRefusedHiddenProduct(t *testing.T) {
+	ctx := createTestContext()
+	productRepo := mocks.NewMockProductRepository(t)
+	openBills := mocks.NewMockOpenBillRepository(t)
+	service := createTestService(t, productRepo, openBills, nil, nil)
+	productRepo.On("FindByIDs", ctx, []string{productID1}).Return([]*dto.Product{hiddenProduct(productID1)}, nil)
+	req := contactRequest(dto.OrderContactRequest{OrderType: dto.OrderTypeTakeaway, CustomerPhone: strPtr("3005551234")})
+	req.Products = lineFor(productID1)
+
+	_, err := service.CreateOrder(ctx, req, agentUser(userID1))
+
+	require.ErrorIs(t, err, orderError.ErrProductNotAvailableToAgent)
+	openBills.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}
+
+func TestOrderService_CreateOrder_StaffMayOrderHiddenProduct(t *testing.T) {
+	ctx := createTestContext()
+	productRepo := mocks.NewMockProductRepository(t)
+	openBills := mocks.NewMockOpenBillRepository(t)
+	service := createTestService(t, productRepo, openBills, nil, nil)
+	productRepo.On("FindByIDs", ctx, []string{productID1}).Return([]*dto.Product{hiddenProduct(productID1)}, nil)
+	openBills.On("GetProductPreparationResponsibilities", ctx, []string{productID1}).Return([]dto.ProductPreparationResponsibilityWithProduct{}, nil)
+	openBills.On("Create", ctx, mock.AnythingOfType("*open_bill.Aggregate")).Return(nil)
+	req := contactRequest(dto.OrderContactRequest{})
+	req.Products = lineFor(productID1)
+
+	result, err := service.CreateOrder(ctx, req, staffUser())
+
+	require.NoError(t, err)
+	assert.Len(t, result.Products, 1)
+}
+
+func TestOrderService_UpdateOrder_AgentRefusedHiddenProduct(t *testing.T) {
+	ctx := createTestContext()
+	productRepo := mocks.NewMockProductRepository(t)
+	openBills := mocks.NewMockOpenBillRepository(t)
+	service := createTestService(t, productRepo, openBills, nil, nil)
+	openBills.On("FindByIDWithProducts", ctx, openBillID1).Return(&dto.OpenBillWithProducts{ID: openBillID1}, nil)
+	openBills.On("FindAggregateByID", ctx, openBillID1).Return(heldAggregate(t, dto.OrderTypeTakeaway, nil, dto.CommandStatusCreated), nil)
+	productRepo.On("FindByIDs", ctx, []string{productID2}).Return([]*dto.Product{hiddenProduct(productID2)}, nil)
+
+	_, err := service.UpdateOrder(ctx, openBillID1, &dto.UpdateOrderRequest{Products: lineFor(productID2)}, agentUser(userID1))
+
+	require.ErrorIs(t, err, orderError.ErrProductNotAvailableToAgent)
+	openBills.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 }

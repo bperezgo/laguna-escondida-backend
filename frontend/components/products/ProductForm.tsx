@@ -12,6 +12,7 @@ import { PRODUCT_TYPES, UNITS_OF_MEASURE, PREPARATION_AREAS, PRIORITY_LEVELS, re
 import { productsApi } from "@/lib/api/products";
 import { fractionToPercentage } from "@/lib/taxes/percent";
 import { initialSkuField, skuFieldValue, typeSku } from "@/lib/products/sku";
+import { initialAgentAvailability, withAgentAvailability } from "@/lib/products/agentAvailability";
 import { Modal, Input, Select, Textarea, Button } from "@/components/ui";
 import IngredientsEditor from "@/components/products/IngredientsEditor";
 import OptionSlotsEditor from "@/components/products/OptionSlotsEditor";
@@ -24,6 +25,7 @@ interface ProductFormProps {
   onCancel: () => void;
   isLoading?: boolean;
   takenSkus?: ReadonlySet<string>;
+  showAgentAvailability?: boolean;
 }
 
 const NO_TAKEN_SKUS: ReadonlySet<string> = new Set();
@@ -34,6 +36,7 @@ export default function ProductForm({
   onCancel,
   isLoading = false,
   takenSkus = NO_TAKEN_SKUS,
+  showAgentAvailability = false,
 }: ProductFormProps) {
   const [formData, setFormData] = useState({
     name: product?.name || "",
@@ -66,6 +69,7 @@ export default function ProductForm({
   const [responsibilityPriority, setResponsibilityPriority] = useState(
     product?.preparation_responsibility?.priority?.toString() || "0"
   );
+  const [availableToAgent, setAvailableToAgent] = useState(() => initialAgentAvailability(product));
 
   const needsPricing = requiresPricing(formData.product_type);
 
@@ -135,6 +139,7 @@ export default function ProductForm({
     setHasResponsibility(!!responsibility);
     setResponsibilityArea(responsibility?.area || "");
     setResponsibilityPriority(responsibility?.priority?.toString() || "0");
+    setAvailableToAgent(initialAgentAvailability(product));
   }, [product]);
 
   // Filter categories based on input
@@ -278,7 +283,7 @@ export default function ProductForm({
     }
 
     // Persist the product and its responsibility in a single atomic request.
-    await onSubmit(submitData);
+    await onSubmit(withAgentAvailability(submitData, showAgentAvailability, availableToAgent));
   };
 
   const handleChange = (field: string, value: string) => {
@@ -587,6 +592,32 @@ export default function ProductForm({
                 </>
               )}
         </div>
+
+        {showAgentAvailability && (
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              cursor: "pointer",
+              gap: "0.5rem",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={availableToAgent}
+              onChange={(e) => setAvailableToAgent(e.target.checked)}
+              style={{
+                width: "1.25rem",
+                height: "1.25rem",
+                cursor: "pointer",
+                accentColor: "var(--color-primary)",
+              }}
+            />
+            <span style={{ color: "var(--color-text-primary)", fontWeight: "500" }}>
+              Disponible para el agente (domicilios y para llevar)
+            </span>
+          </label>
+        )}
 
         {/* Pricing Section - Only shown for sellable products */}
         {needsPricing && (

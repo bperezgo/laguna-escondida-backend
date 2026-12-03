@@ -550,6 +550,8 @@ func respondAgentScopeError(c *gin.Context, err error) bool {
 		c.JSON(http.StatusForbidden, gin.H{"error": "The agent can only take takeaway and delivery orders", "code": "AGENT_ORDER_TYPE_NOT_ALLOWED"})
 	case errors.Is(err, orderError.ErrOrderNotOwnedByAgent):
 		c.JSON(http.StatusForbidden, gin.H{"error": "The agent can only change takeaway and delivery orders it created", "code": "ORDER_NOT_OWNED"})
+	case errors.Is(err, orderError.ErrProductNotAvailableToAgent):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "A product in the order is not offered for takeaway or delivery", "code": "PRODUCT_NOT_AVAILABLE_TO_AGENT"})
 	default:
 		return false
 	}

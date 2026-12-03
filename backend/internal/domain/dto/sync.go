@@ -126,6 +126,8 @@ type ProductSyncPayload struct {
 	CreatedAt           time.Time       `json:"created_at"`
 	UpdatedAt           time.Time       `json:"updated_at"`
 	DeletedAt           *time.Time      `json:"deleted_at,omitempty"`
+	// AvailableToAgent nil (a cloud older than the flag) is stored as true.
+	AvailableToAgent *bool `json:"available_to_agent,omitempty"`
 }
 
 type SupplierSyncPayload struct {

@@ -21,6 +21,7 @@ export function transformProduct(product: any): Product {
     sku: product.sku,
     total_price_with_taxes: product.total_price_with_taxes,
     preparation_responsibility: product.preparation_responsibility ?? null,
+    available_to_agent: product.available_to_agent ?? true,
   };
 }
 

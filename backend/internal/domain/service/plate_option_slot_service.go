@@ -29,9 +29,13 @@ func NewPlateOptionSlotService(
 	}
 }
 
-func (s *PlateOptionSlotService) Get(ctx context.Context, compositeProductID string) ([]dto.PlateOptionSlot, error) {
-	if _, err := s.productRepo.FindByID(ctx, compositeProductID); err != nil {
+func (s *PlateOptionSlotService) Get(ctx context.Context, compositeProductID string, user dto.UserDomain) ([]dto.PlateOptionSlot, error) {
+	plate, err := s.productRepo.FindByID(ctx, compositeProductID)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", domainError.ErrProductNotFound, err)
+	}
+	if hiddenFromCaller(plate, user) {
+		return nil, fmt.Errorf("%w: hidden from the agent", domainError.ErrProductNotFound)
 	}
 	slots, err := s.slotRepo.FindByCompositeProductID(ctx, compositeProductID)
 	if err != nil {

@@ -182,3 +182,34 @@ func TestOrderHandler_CreateOrder_PaymentLinksNotConfigured_Returns422(t *testin
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.JSONEq(t, `{"error":"Payment links are not configured for this organization","code":"PAYMENT_LINKS_NOT_CONFIGURED"}`, rec.Body.String())
 }
+
+func TestOrderHandler_Create_ProductNotAvailableToAgent422(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const (
+		userID    = "550e8400-e29b-41d4-a716-446655440020"
+		orgID     = "550e8400-e29b-41d4-a716-446655440030"
+		productID = "550e8400-e29b-41d4-a716-446655440040"
+	)
+	openBills := mocks.NewMockOpenBillRepository(t)
+	openBills.EXPECT().ExistsActiveByTemporalIdentifier(mock.Anything, mock.Anything).Return(false, nil).Once()
+	products := mocks.NewMockProductRepository(t)
+	products.EXPECT().FindByIDs(mock.Anything, []string{productID}).
+		Return([]*dto.Product{{ID: productID, Name: "Limonada vaso", AvailableToAgent: false}}, nil).Once()
+	orderService := service.NewOrderService(openBills, products, nil, nil, dto.PendingInvoiceStatusPending, nil, nil, nil, nil,
+		dto.SyncIdentity{}, nil, nil, "CO")
+
+	router := gin.New()
+	router.POST("/api/orders", func(c *gin.Context) {
+		c.Set("user_id", userID)
+		c.Set("role_ids", []int{permissions.RoleAgent})
+		c.Request = c.Request.WithContext(tenant.WithOrg(c.Request.Context(), orgID))
+	}, NewOrderHandler(orderService, nil).CreateOrderHandler)
+	body := `{"open_bill_id":"550e8400-e29b-41d4-a716-446655440010","temporal_identifier":"550e8400-e29b-41d4-a716-446655440011",
+		"products":[{"open_bill_product_id":"550e8400-e29b-41d4-a716-446655440012","product_id":"` + productID + `","quantity":1}],
+		"order_type":"takeaway","customer_phone":"+573005551234"}`
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(body)))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.JSONEq(t, `{"error":"A product in the order is not offered for takeaway or delivery","code":"PRODUCT_NOT_AVAILABLE_TO_AGENT"}`, rec.Body.String())
+}

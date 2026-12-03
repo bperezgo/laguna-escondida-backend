@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"laguna-escondida/backend/internal/domain/dto"
+	"laguna-escondida/backend/internal/platform/postgres/repository"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -212,4 +215,29 @@ func TestSync_Pull_ReplicatesRecipeIngredient(t *testing.T) {
 	assert.Equal(t, plate.ID, got.CompositeProductID)
 	assert.Equal(t, fish.ID, got.IngredientProductID)
 	assert.Equal(t, int64(1), got.DefaultQuantity.IntPart(), "quantity replicated")
+}
+
+func TestSync_Pull_CarriesAvailableToAgent(t *testing.T) {
+	r := newRig(t)
+	p := newProduct("SKU-AGENT-HIDDEN", "Limonada vaso", time.Now().UTC().Truncate(time.Microsecond))
+
+	r.seedCloudProducts(p)
+	require.NoError(t, r.cloudDB.Exec("UPDATE products SET available_to_agent = false WHERE id = ?", p.ID).Error)
+	r.pull()
+
+	var available bool
+	require.NoError(t, r.edgeDB.Raw("SELECT available_to_agent FROM products WHERE id = ?", p.ID).Scan(&available).Error)
+	assert.False(t, available, "the edge stores the cloud's flag")
+}
+
+func TestSync_Pull_MissingAvailableToAgentStoresTrue(t *testing.T) {
+	r := newRig(t)
+	p := newProduct("SKU-AGENT-NIL", "Bandeja", time.Now().UTC().Truncate(time.Microsecond))
+	p.AvailableToAgent = nil
+
+	require.NoError(t, repository.NewSyncReferenceRepository(r.edgeDB).UpsertProducts(r.ctx, []dto.ProductSyncPayload{p}))
+
+	var available bool
+	require.NoError(t, r.edgeDB.Raw("SELECT available_to_agent FROM products WHERE id = ?", p.ID).Scan(&available).Error)
+	assert.True(t, available, "a payload without the flag is stored as available")
 }

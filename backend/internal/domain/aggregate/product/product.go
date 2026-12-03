@@ -27,6 +27,7 @@ type Aggregate struct {
 	totalPriceWithTaxes decimal.Decimal
 	createdAt           time.Time
 	updatedAt           time.Time
+	availableToAgent    bool
 }
 
 type taxCalculationResult struct {
@@ -135,6 +136,7 @@ func NewAggregateFromDTO(dto *dto.Product) (*Aggregate, error) {
 		totalPriceWithTaxes: dto.TotalPriceWithTaxes,
 		createdAt:           dto.CreatedAt,
 		updatedAt:           dto.UpdatedAt,
+		availableToAgent:    dto.AvailableToAgent,
 	}, nil
 }
 
@@ -198,6 +200,7 @@ func NewAggregateFromCreateProductRequest(req *dto.CreateProductRequest) (*Aggre
 	}
 
 	now := time.Now()
+	availableToAgent := req.AvailableToAgent == nil || *req.AvailableToAgent
 
 	// For INGREDIENT type, price/taxes are optional
 	if !productType.IsSellable() {
@@ -218,6 +221,7 @@ func NewAggregateFromCreateProductRequest(req *dto.CreateProductRequest) (*Aggre
 			totalPriceWithTaxes: decimal.Zero,
 			createdAt:           now,
 			updatedAt:           now,
+			availableToAgent:    availableToAgent,
 		}, nil
 	}
 
@@ -248,6 +252,7 @@ func NewAggregateFromCreateProductRequest(req *dto.CreateProductRequest) (*Aggre
 		totalPriceWithTaxes: taxResult.totalPriceWithTaxes,
 		createdAt:           now,
 		updatedAt:           now,
+		availableToAgent:    availableToAgent,
 	}, nil
 }
 
@@ -269,6 +274,7 @@ func (a *Aggregate) ToDTO() *dto.Product {
 		TotalPriceWithTaxes: a.totalPriceWithTaxes,
 		CreatedAt:           a.createdAt,
 		UpdatedAt:           a.updatedAt,
+		AvailableToAgent:    a.availableToAgent,
 	}
 }
 
@@ -331,6 +337,9 @@ func (a *Aggregate) Update(req *dto.UpdateProductRequest) (*Aggregate, error) {
 	a.description = description
 	a.sku = sku
 	a.updatedAt = time.Now()
+	if req.AvailableToAgent != nil {
+		a.availableToAgent = *req.AvailableToAgent
+	}
 
 	return a, nil
 }

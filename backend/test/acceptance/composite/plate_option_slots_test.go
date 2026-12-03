@@ -8,6 +8,7 @@ import (
 	openBill "laguna-escondida/backend/internal/domain/aggregate/open_bill"
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
+	"laguna-escondida/backend/internal/domain/permissions"
 	"laguna-escondida/backend/internal/domain/service"
 	"laguna-escondida/backend/internal/domain/tenant"
 	"laguna-escondida/backend/internal/platform/postgres/repository"
@@ -147,7 +148,7 @@ func TestAcceptance_PlateOptionSlots_RejectedRequestChangesNothing(t *testing.T)
 	_, err = r.slots.Replace(r.ctx, r.plateID, req)
 	require.ErrorIs(t, err, domainError.ErrInvalidPlateOptionSlots)
 
-	got, err := r.slots.Get(r.ctx, r.plateID)
+	got, err := r.slots.Get(r.ctx, r.plateID, dto.UserDomain{RoleIDs: []int{permissions.RoleManager}})
 	require.NoError(t, err)
 	assert.Equal(t, choiceIDs(saved), choiceIDs(got))
 }

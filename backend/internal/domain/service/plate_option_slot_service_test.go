@@ -350,7 +350,7 @@ func TestPlateOptionSlotService_Get(t *testing.T) {
 	m.products.On("FindByID", ctx, optTilapiaID).Return(tilapiaProduct(), nil)
 	m.slots.On("FindByCompositeProductID", ctx, optTilapiaID).Return(slots, nil)
 
-	got, err := svc.Get(ctx, optTilapiaID)
+	got, err := svc.Get(ctx, optTilapiaID, managerUser())
 
 	require.NoError(t, err)
 	assert.Equal(t, slots, got)
@@ -361,7 +361,7 @@ func TestPlateOptionSlotService_Get_ProductNotFound(t *testing.T) {
 	svc, m := newTestPlateOptionSlotService(t)
 	m.products.On("FindByID", ctx, optTilapiaID).Return(nil, errors.New("record not found"))
 
-	_, err := svc.Get(ctx, optTilapiaID)
+	_, err := svc.Get(ctx, optTilapiaID, managerUser())
 
 	require.ErrorIs(t, err, domainError.ErrProductNotFound)
 }
@@ -372,7 +372,35 @@ func TestPlateOptionSlotService_Get_RepositoryFailure(t *testing.T) {
 	m.products.On("FindByID", ctx, optTilapiaID).Return(tilapiaProduct(), nil)
 	m.slots.On("FindByCompositeProductID", ctx, optTilapiaID).Return(nil, errors.New("db down"))
 
-	_, err := svc.Get(ctx, optTilapiaID)
+	_, err := svc.Get(ctx, optTilapiaID, managerUser())
 
 	require.Error(t, err)
+}
+
+func TestPlateOptionSlotService_Get_AgentHiddenIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	svc, m := newTestPlateOptionSlotService(t)
+	hidden := tilapiaProduct()
+	hidden.AvailableToAgent = false
+	m.products.On("FindByID", ctx, optTilapiaID).Return(hidden, nil)
+
+	_, err := svc.Get(ctx, optTilapiaID, agentUser("agent-1"))
+
+	require.ErrorIs(t, err, domainError.ErrProductNotFound)
+	m.slots.AssertNotCalled(t, "FindByCompositeProductID", mock.Anything, mock.Anything)
+}
+
+func TestPlateOptionSlotService_Get_ManagerSeesHidden(t *testing.T) {
+	ctx := context.Background()
+	svc, m := newTestPlateOptionSlotService(t)
+	hidden := tilapiaProduct()
+	hidden.AvailableToAgent = false
+	slots := []dto.PlateOptionSlot{{ID: "slot-1", Name: "Arroz"}}
+	m.products.On("FindByID", ctx, optTilapiaID).Return(hidden, nil)
+	m.slots.On("FindByCompositeProductID", ctx, optTilapiaID).Return(slots, nil)
+
+	got, err := svc.Get(ctx, optTilapiaID, managerUser())
+
+	require.NoError(t, err)
+	assert.Equal(t, slots, got)
 }

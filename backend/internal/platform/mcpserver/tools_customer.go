@@ -213,39 +213,19 @@ func (c *Client) listMenu(ctx context.Context) ([]menuItem, error) {
 	}
 
 	menu := make([]menuItem, 0, len(resp.Products))
-	var composites []int
 	for _, p := range resp.Products {
 		// Ingredient-only products are never for sale, whatever the backend returns.
 		if p == nil || p.ProductType == dto.ProductTypeIngredient {
 			continue
 		}
-		if p.ProductType == dto.ProductTypeComposite {
-			composites = append(composites, len(menu))
-		}
 		menu = append(menu, menuItem{
-			ProductID:   p.ID,
-			Name:        p.Name,
-			Category:    p.Category,
-			Description: p.Description,
-			Price:       p.TotalPriceWithTaxes,
+			ProductID:          p.ID,
+			Name:               p.Name,
+			Category:           p.Category,
+			Description:        p.Description,
+			Price:              p.TotalPriceWithTaxes,
+			HasSideDishOptions: p.HasOptionSlots != nil && *p.HasOptionSlots,
 		})
-	}
-
-	// Only composites can carry option slots; the product list does not say which do.
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(slotLookupWorkers)
-	for _, index := range composites {
-		group.Go(func() error {
-			slots, err := c.optionSlots(groupCtx, menu[index].ProductID)
-			if err != nil {
-				return err
-			}
-			menu[index].HasSideDishOptions = len(slots) > 0
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, err
 	}
 	return menu, nil
 }
@@ -598,17 +578,33 @@ type orderingAvailability struct {
 // createRefusal words the backend's 422 for the agent: ordering unavailable, payment links not
 // configured, or (any other 422) outside the delivery zone.
 func createRefusal(apiErr *APIError) error {
-	var body struct {
-		Code string `json:"code"`
-	}
-	_ = json.Unmarshal(apiErr.Body, &body)
-	if body.Code == "PAYMENT_LINKS_NOT_CONFIGURED" {
+	// Checked first: the fallback for an unknown 422 is "outside delivery zone".
+	switch refusalCode(apiErr) {
+	case codeProductNotAvailableToAgent:
+		return errProductNotOffered
+	case "PAYMENT_LINKS_NOT_CONFIGURED":
 		return errNoPaymentLinks
 	}
 	if unavailable := orderingUnavailable(apiErr); unavailable != nil {
 		return unavailable
 	}
 	return errors.New("outside delivery zone: the shared location is not inside the delivery area; offer takeaway instead")
+}
+
+const codeProductNotAvailableToAgent = "PRODUCT_NOT_AVAILABLE_TO_AGENT"
+
+var errProductNotOffered = errors.New("a product in the order is not offered for takeaway or delivery; no order was created or changed. " +
+	"Call list_menu and offer the customer something from it")
+
+// refusalCode is the backend's "code" field, or "" when the body has none.
+func refusalCode(apiErr *APIError) string {
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(apiErr.Body, &body); err != nil {
+		return ""
+	}
+	return body.Code
 }
 
 // orderingUnavailable words the backend's ordering refusal for the agent, or nil for any other 422.
@@ -802,6 +798,11 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 
 		items := orderItems(in.Lines, current.Products)
 		body, err := c.Put(ctx, "/api/orders/"+url.PathEscape(in.OrderID), dto.UpdateOrderRequest{Products: items})
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnprocessableEntity &&
+			refusalCode(apiErr) == codeProductNotAvailableToAgent {
+			return toolError(errProductNotOffered)
+		}
 		if err != nil {
 			return backendFailure("the order was not updated", err)
 		}

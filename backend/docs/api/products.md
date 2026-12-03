@@ -72,6 +72,7 @@ POST /api/products
 | vat                    | string | Conditional | VAT percentage, required if has price         |
 | ico                    | string | Conditional | ICO percentage, required if has price         |
 | taxes_format           | string | Conditional | Must be "percentage" if has price             |
+| available_to_agent     | bool   | No          | Whether the customer-facing agent may sell it; omitted means `true` |
 
 ### Example Request (Sellable Product)
 
@@ -124,7 +125,8 @@ Note: For INGREDIENT type, price fields are not required and will default to zer
   "sku": "BEV-CORONA-001",
   "total_price_with_taxes": "8000.00",
   "created_at": "2024-01-26T15:30:00Z",
-  "updated_at": "2024-01-26T15:30:00Z"
+  "updated_at": "2024-01-26T15:30:00Z",
+  "available_to_agent": true
 }
 ```
 
@@ -265,6 +267,10 @@ GET /api/products
 
 **Example:** `GET /api/products?product_type=SELLABLE,BOTH` — returns only products usable in order creation (sellable directly or both sellable and ingredient).
 
+Each listed product carries `has_option_slots`: `true` when it has at least one live option slot (see [List Option Slots](#list-option-slots)), otherwise `false`. Single-product reads (`GET /api/products/:id`) omit it.
+
+An agent-only caller gets only products with `available_to_agent: true`; see [The agent role](#the-agent-role).
+
 ### Example Response (200 OK)
 
 ```json
@@ -286,7 +292,9 @@ GET /api/products
       "sku": "BEV-CORONA-001",
       "total_price_with_taxes": "8000.00",
       "created_at": "2024-01-26T15:30:00Z",
-      "updated_at": "2024-01-26T15:30:00Z"
+      "updated_at": "2024-01-26T15:30:00Z",
+      "available_to_agent": true,
+      "has_option_slots": false
     },
     {
       "id": "770e8400-e29b-41d4-a716-446655440002",
@@ -304,7 +312,9 @@ GET /api/products
       "sku": "VEG-TOM-001",
       "total_price_with_taxes": "0",
       "created_at": "2024-01-26T15:30:00Z",
-      "updated_at": "2024-01-26T15:30:00Z"
+      "updated_at": "2024-01-26T15:30:00Z",
+      "available_to_agent": false,
+      "has_option_slots": false
     }
   ],
   "total": 2
@@ -353,6 +363,18 @@ GET /api/products/:id
 | --------- | ---- | ----------- |
 | id        | UUID | Product ID  |
 
+The response is the product, as in [Create Product](#create-product), without `has_option_slots`.
+
+### Error Responses
+
+**404 Not Found** — the product does not exist, belongs to another organization, or is hidden from an agent-only caller
+
+```json
+{
+  "error": "Product not found"
+}
+```
+
 ---
 
 ## Update Product
@@ -371,7 +393,38 @@ PUT /api/products/:id
 
 ### Request Body
 
-Same as Create Product.
+Same as Create Product. `available_to_agent` is optional: when present the product takes that value; when omitted the product keeps its current value. The agent role cannot update products (`403`).
+
+### Example Request (take a product off the agent's menu)
+
+```json
+{
+  "name": "Limonada vaso",
+  "category": "Bebidas",
+  "product_type": "SELLABLE",
+  "unit_of_measure": "unit",
+  "sku": "BAR-LIM-VAS",
+  "total_price_with_taxes": "5000",
+  "vat": "0",
+  "ico": "8",
+  "taxes_format": "percentage",
+  "available_to_agent": false
+}
+```
+
+---
+
+## The agent role
+
+`available_to_agent` curates what the customer-facing agent (an organization's `lgk_` API key, whose user has only the agent role) may offer and sell, usually what the restaurant sends for takeaway and delivery. It is `true` by default, also for bulk-created and imported products, and travels to the box with the products pull, where it is stored and not used.
+
+When the caller is agent-only:
+
+- `GET /api/products` returns only products with `available_to_agent: true`.
+- `GET /api/products/:id` and `GET /api/products/:id/option-slots` answer `404 {"error": "Product not found"}` for a hidden product, exactly as for a product that does not exist.
+- Orders with a hidden product are refused with `422 PRODUCT_NOT_AVAILABLE_TO_AGENT` (see [orders.md](orders.md#the-agent-role)).
+
+A caller with the agent role plus any other role sees every product. Staff, the POS and admin screens are unaffected. `GET /api/products/categories`, `GET /api/products/:id/ingredients` and `GET /api/product-responsibilities/:id` are not filtered.
 
 ---
 
@@ -744,7 +797,7 @@ GET /api/products/:id/option-slots
 
 ### Error Responses
 
-**404 Not Found** — the product does not exist
+**404 Not Found** — the product does not exist, or is hidden from an agent-only caller
 
 ```json
 {

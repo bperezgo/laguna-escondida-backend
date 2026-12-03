@@ -128,11 +128,15 @@ func (h *ProductHandler) DeleteProductHandler(c *gin.Context) {
 }
 
 func (h *ProductHandler) ListProductsHandler(c *gin.Context) {
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
 	filter := dto.ListProductsRequest{
 		ProductTypes: parseProductTypes(c.Query("product_type")),
 	}
 
-	products, err := h.productService.ListProducts(c.Request.Context(), filter)
+	products, err := h.productService.ListProducts(c.Request.Context(), filter, user)
 	if err != nil {
 		log.Printf("Error listing products: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list products"})
@@ -155,7 +159,12 @@ func (h *ProductHandler) GetProductByIDHandler(c *gin.Context) {
 		return
 	}
 
-	product, err := h.productService.GetProductByID(c.Request.Context(), productID)
+	user, ok := currentUser(c)
+	if !ok {
+		return
+	}
+
+	product, err := h.productService.GetProductByID(c.Request.Context(), productID, user)
 	if err != nil {
 		log.Printf("Error getting product: %v", err)
 

@@ -55,6 +55,9 @@ export interface Product {
   // Single preparation responsibility (area + priority) embedded on product reads,
   // or null/absent when the product has no responsibility.
   preparation_responsibility?: ProductResponsibility | null;
+  available_to_agent: boolean;
+  // Only on list reads.
+  has_option_slots?: boolean;
 }
 
 export interface CreateProductRequest {
@@ -72,6 +75,8 @@ export interface CreateProductRequest {
   // Preparation responsibility, reconciled atomically with the product:
   // object = create/update, null = remove, omitted = leave unchanged.
   preparation_responsibility?: { area: string; priority: number } | null;
+  // Omitted: created available, or left unchanged on update.
+  available_to_agent?: boolean;
 }
 
 export interface UpdateProductRequest {
@@ -89,6 +94,8 @@ export interface UpdateProductRequest {
   // Preparation responsibility, reconciled atomically with the product:
   // object = create/update, null = remove, omitted = leave unchanged.
   preparation_responsibility?: { area: string; priority: number } | null;
+  // Omitted: created available, or left unchanged on update.
+  available_to_agent?: boolean;
 }
 
 export interface ProductListResponse {
