@@ -647,14 +647,14 @@ func TestGetMyReservations_ModelNamedOtherUserID(t *testing.T) {
 		Name: "get_my_reservations", Arguments: map[string]any{"identity_id": otherUserID, "customer_identity": map[string]any{"channel": "whatsapp", "id": otherUserID}},
 	})
 
-	if err == nil && !res.IsError {
-		content, ok := res.Content[0].(*mcp.TextContent)
-		require.True(t, ok)
-		assert.NotContains(t, content.Text, "Luis", "the header wins over anything the model names")
-		assert.Contains(t, content.Text, "r-mine")
-	}
-	for _, get := range backend.requestsTo(http.MethodGet, "/api/reservations") {
-		assert.Contains(t, get.Query, "identity_id=CO.1708865504238704")
-		assert.NotContains(t, get.Query, otherUserID)
-	}
+	require.True(t, err != nil || res.IsError, "the tool takes no identity argument, so naming one is refused")
+	assert.Empty(t, backend.recorded(), "zero backend requests")
+
+	text, isErr := call(t, cs, "get_my_reservations", nil)
+	require.False(t, isErr, text)
+	assert.Contains(t, text, "r-mine", "only the header's identity is ever looked up")
+	assert.NotContains(t, text, "Luis")
+	gets := backend.requestsTo(http.MethodGet, "/api/reservations")
+	require.Len(t, gets, 1)
+	assert.NotContains(t, gets[0].Query, otherUserID)
 }
