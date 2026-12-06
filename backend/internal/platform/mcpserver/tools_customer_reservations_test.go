@@ -29,6 +29,15 @@ func callerHeaders(extra map[string]string) map[string]string {
 	return headers
 }
 
+func holds(r *dto.Reservation, want dto.ChannelIdentity) bool {
+	for _, identity := range r.ContactIdentities {
+		if identity == want {
+			return true
+		}
+	}
+	return false
+}
+
 // reservationBackend answers the reservation endpoints from a fixed store. A create for
 // at most 4 comes back confirmed, as a policy would; any other is requested with auto-confirm off.
 func reservationBackend(t *testing.T, stored []*dto.Reservation) *fakeBackend {
@@ -43,8 +52,12 @@ func reservationBackend(t *testing.T, stored []*dto.Reservation) *fakeBackend {
 				return true
 			}
 			startsAt, _ := time.Parse(time.RFC3339, req.StartsAt)
+			var contactPhone *string
+			if req.CustomerPhone != "" {
+				contactPhone = &req.CustomerPhone
+			}
 			created := dto.Reservation{
-				ID: testReservationID, ContactPhone: req.CustomerPhone, Name: req.Name, PartySize: req.PartySize, StartsAt: startsAt,
+				ID: testReservationID, ContactPhone: contactPhone, Name: req.Name, PartySize: req.PartySize, StartsAt: startsAt,
 				Source: req.Source, Status: dto.ReservationStatusConfirmed, Origin: dto.Origin{ChannelID: req.Origin.ChannelID},
 			}
 			if req.PartySize > 4 {
@@ -53,12 +66,25 @@ func reservationBackend(t *testing.T, stored []*dto.Reservation) *fakeBackend {
 			}
 			b.writeJSON(w, http.StatusCreated, created)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/reservations":
-			b.writeJSON(w, http.StatusOK, dto.ReservationListResponse{Reservations: stored, Total: len(stored)})
+			listed := stored
+			// The phone filter is left to the tool's post-filter; identities are not in the JSON, so the server filters them.
+			if channel := r.URL.Query().Get("identity_channel"); channel != "" {
+				want := dto.ChannelIdentity{Channel: channel, ID: r.URL.Query().Get("identity_id")}
+				listed = nil
+				for _, s := range stored {
+					if holds(s, want) {
+						listed = append(listed, s)
+					}
+				}
+			}
+			b.writeJSON(w, http.StatusOK, dto.ReservationListResponse{Reservations: listed, Total: len(listed)})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/cancel"):
 			var req dto.CancelReservationRequest
 			require.NoError(t, json.Unmarshal(b.lastBody(), &req))
 			for _, s := range stored {
-				if "/api/reservations/"+s.ID+"/cancel" == r.URL.Path && s.ContactPhone == *req.CustomerPhone {
+				owns := (req.CustomerPhone != nil && s.ContactPhone != nil && *s.ContactPhone == *req.CustomerPhone) ||
+					(req.CustomerPhone == nil && req.CustomerIdentity != nil && holds(s, *req.CustomerIdentity))
+				if "/api/reservations/"+s.ID+"/cancel" == r.URL.Path && owns {
 					cancelled := *s
 					cancelled.Status = dto.ReservationStatusCancelled
 					b.writeJSON(w, http.StatusOK, cancelled)
@@ -178,9 +204,9 @@ func TestGetMyReservations_DropsThePendingReasonOnceAnswered(t *testing.T) {
 func TestGetMyReservations_OnlyTheCallersNewestFirst(t *testing.T) {
 	now := time.Now()
 	stored := []*dto.Reservation{
-		{ID: "r-old", ContactPhone: callerPhone, Name: "Ana", PartySize: 2, StartsAt: now.Add(-2 * time.Hour), Status: dto.ReservationStatusVisited, Origin: dto.Origin{ChannelID: &channelForTest}},
-		{ID: "r-new", ContactPhone: callerPhone, Name: "Ana", PartySize: 4, StartsAt: now.Add(48 * time.Hour), Status: dto.ReservationStatusCancelled},
-		{ID: "r-other", ContactPhone: otherPhone, Name: "Luis", PartySize: 3, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+		{ID: "r-old", ContactPhone: strPtr(callerPhone), Name: "Ana", PartySize: 2, StartsAt: now.Add(-2 * time.Hour), Status: dto.ReservationStatusVisited, Origin: dto.Origin{ChannelID: &channelForTest}},
+		{ID: "r-new", ContactPhone: strPtr(callerPhone), Name: "Ana", PartySize: 4, StartsAt: now.Add(48 * time.Hour), Status: dto.ReservationStatusCancelled},
+		{ID: "r-other", ContactPhone: strPtr(otherPhone), Name: "Luis", PartySize: 3, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
 	}
 	backend := reservationBackend(t, stored)
 	cs := connectCustomer(t, backend, callerHeaders(nil))
@@ -205,8 +231,8 @@ func TestGetMyReservations_OnlyTheCallersNewestFirst(t *testing.T) {
 
 func TestCancelMyReservation(t *testing.T) {
 	stored := []*dto.Reservation{
-		{ID: testReservationID, ContactPhone: callerPhone, Name: "Ana", PartySize: 2, StartsAt: time.Now().Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
-		{ID: "019a0000-0000-7000-8000-0000000000b2", ContactPhone: otherPhone, Status: dto.ReservationStatusConfirmed},
+		{ID: testReservationID, ContactPhone: strPtr(callerPhone), Name: "Ana", PartySize: 2, StartsAt: time.Now().Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+		{ID: "019a0000-0000-7000-8000-0000000000b2", ContactPhone: strPtr(otherPhone), Status: dto.ReservationStatusConfirmed},
 	}
 	t.Run("tomorrow's table", func(t *testing.T) {
 		backend := reservationBackend(t, stored)
@@ -413,4 +439,222 @@ func toolDescription(t *testing.T, cs *mcp.ClientSession, name string) string {
 	}
 	t.Fatalf("tool %s not listed", name)
 	return ""
+}
+
+const (
+	callerUserID = "CO.1708865504238704"
+	otherUserID  = "CO.1869986527527817"
+	instagramID  = "17841400000000000"
+)
+
+func waIdentity(id string) dto.ChannelIdentity {
+	return dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: id}
+}
+
+func identityHeaders(channel, id string, extra map[string]string) map[string]string {
+	headers := map[string]string{customerChannelHeader: channel, customerUserIDHeader: id}
+	for k, v := range extra {
+		headers[k] = v
+	}
+	return headers
+}
+
+func tomorrowAtTheHour() string {
+	return time.Now().Add(24 * time.Hour).Truncate(time.Hour).Format(time.RFC3339)
+}
+
+func TestCreateMyReservation_IdentityOnly(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, map[string]string{channelIDHeader: "ch_1"}))
+
+	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": tomorrowAtTheHour()})
+
+	require.False(t, isErr, text)
+	posts := backend.requestsTo(http.MethodPost, "/api/reservations")
+	require.Len(t, posts, 1)
+	var sent dto.CreateReservationRequest
+	require.NoError(t, json.Unmarshal(posts[0].Body, &sent))
+	assert.Equal(t, "", sent.CustomerPhone)
+	require.NotNil(t, sent.CustomerIdentity)
+	assert.Equal(t, waIdentity(callerUserID), *sent.CustomerIdentity)
+	assert.NotContains(t, string(posts[0].Body), "customer_phone", "no empty phone is sent")
+	assert.NotContains(t, text, callerUserID)
+}
+
+func TestCreateMyReservation_BothHeadersSendBoth(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, map[string]string{channelIDHeader: "ch_1", customerPhoneHeader: "573005551234"}))
+
+	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": tomorrowAtTheHour()})
+
+	require.False(t, isErr, text)
+	var sent dto.CreateReservationRequest
+	require.NoError(t, json.Unmarshal(backend.requestsTo(http.MethodPost, "/api/reservations")[0].Body, &sent))
+	assert.Equal(t, callerPhone, sent.CustomerPhone)
+	assert.Equal(t, waIdentity(callerUserID), *sent.CustomerIdentity)
+}
+
+func TestCustomerIdentity_NeitherHeader_NoBackendCall(t *testing.T) {
+	tests := []struct {
+		tool string
+		args map[string]any
+	}{
+		{tool: "create_my_reservation", args: map[string]any{"name": "Ana", "party_size": 2, "starts_at": "2026-12-07T20:00:00-05:00"}},
+		{tool: "get_my_reservations"},
+		{tool: "cancel_my_reservation", args: map[string]any{"reservation_id": testReservationID}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			backend := reservationBackend(t, nil)
+			cs := connectCustomer(t, backend, map[string]string{channelIDHeader: "ch_1", customerChannelHeader: "whatsapp"})
+
+			text, isErr := call(t, cs, tt.tool, tt.args)
+
+			assert.True(t, isErr)
+			assert.Contains(t, text, "the customer identity is missing")
+			assert.Empty(t, backend.recorded(), "zero backend requests")
+		})
+	}
+}
+
+func TestCustomerIdentity_MalformedHeaders_NoBackendCall(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers map[string]string
+		wantErr string
+	}{
+		{name: "script user id", headers: identityHeaders("whatsapp", "CO.<script>", nil), wantErr: "the customer user id in X-Customer-User-Id is not a valid whatsapp user id"},
+		{name: "oversized user id", headers: identityHeaders("web", strings.Repeat("9", 300), nil), wantErr: "is not a valid web user id"},
+		{name: "unknown channel", headers: identityHeaders("snapchat", "abc", nil), wantErr: "the channel in X-Customer-Channel is not supported"},
+		{name: "user id without its channel", headers: map[string]string{customerUserIDHeader: callerUserID}, wantErr: "needs its channel in X-Customer-Channel"},
+		{name: "valid identity but invalid phone", headers: identityHeaders("whatsapp", callerUserID, map[string]string{customerPhoneHeader: "12345"}), wantErr: "not a valid international number"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend := reservationBackend(t, nil)
+			tt.headers[channelIDHeader] = "ch_1"
+			cs := connectCustomer(t, backend, tt.headers)
+
+			text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": tomorrowAtTheHour()})
+
+			assert.True(t, isErr)
+			assert.Contains(t, text, tt.wantErr)
+			assert.Empty(t, backend.recorded(), "zero backend requests")
+		})
+	}
+}
+
+func TestCustomerIdentity_PhoneFromUnverifiedChannel_NoBackendCall(t *testing.T) {
+	for _, channel := range []string{"web", "instagram", "messenger", "tiktok"} {
+		t.Run(channel, func(t *testing.T) {
+			backend := reservationBackend(t, []*dto.Reservation{
+				{ID: testReservationID, ContactPhone: strPtr(callerPhone), StartsAt: time.Now().Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+			})
+			cs := connectCustomer(t, backend, identityHeaders(channel, "ws_1", map[string]string{customerPhoneHeader: "573005551234"}))
+
+			text, isErr := call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": testReservationID})
+
+			assert.True(t, isErr)
+			assert.Contains(t, text, "X-Customer-Phone is only accepted from WhatsApp")
+			assert.Empty(t, backend.recorded(), "zero backend requests")
+		})
+	}
+}
+
+func identityStore(now time.Time) []*dto.Reservation {
+	return []*dto.Reservation{
+		{ID: "r-mine", ContactIdentities: []dto.ChannelIdentity{waIdentity(callerUserID)}, Name: "Ana", PartySize: 2, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+		{ID: "r-theirs", ContactIdentities: []dto.ChannelIdentity{waIdentity(otherUserID)}, Name: "Luis", PartySize: 3, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+		{ID: "r-staff", Name: "Laura", PartySize: 2, StartsAt: now.Add(24 * time.Hour), Source: dto.ReservationSourceStaff, Status: dto.ReservationStatusConfirmed},
+		{ID: "r-insta", ContactIdentities: []dto.ChannelIdentity{{Channel: dto.ChannelInstagram, ID: instagramID}}, Name: "Sofía", PartySize: 4, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+	}
+}
+
+func TestGetMyReservations_ByIdentityOnlyCallers(t *testing.T) {
+	backend := reservationBackend(t, identityStore(time.Now()))
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, nil))
+
+	text, isErr := call(t, cs, "get_my_reservations", nil)
+
+	require.False(t, isErr, text)
+	var got myReservations
+	require.NoError(t, json.Unmarshal([]byte(text), &got))
+	require.Len(t, got.Reservations, 1)
+	assert.Equal(t, "r-mine", got.Reservations[0].ReservationID)
+	for _, hidden := range []string{"Luis", "Laura", "Sofía"} {
+		assert.NotContains(t, text, hidden)
+	}
+
+	gets := backend.requestsTo(http.MethodGet, "/api/reservations")
+	require.Len(t, gets, 1)
+	assert.Contains(t, gets[0].Query, "identity_channel=whatsapp")
+	assert.Contains(t, gets[0].Query, "identity_id=CO.1708865504238704")
+	assert.NotContains(t, gets[0].Query, "phone=")
+}
+
+func TestGetMyReservations_ByInstagramIdentity(t *testing.T) {
+	backend := reservationBackend(t, identityStore(time.Now()))
+	cs := connectCustomer(t, backend, identityHeaders("instagram", instagramID, nil))
+
+	text, isErr := call(t, cs, "get_my_reservations", nil)
+
+	require.False(t, isErr, text)
+	var got myReservations
+	require.NoError(t, json.Unmarshal([]byte(text), &got))
+	require.Len(t, got.Reservations, 1)
+	assert.Equal(t, "r-insta", got.Reservations[0].ReservationID)
+}
+
+func TestGetMyReservations_PhoneWinsOverIdentity(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, map[string]string{customerPhoneHeader: "573005551234"}))
+
+	_, isErr := call(t, cs, "get_my_reservations", nil)
+
+	require.False(t, isErr)
+	gets := backend.requestsTo(http.MethodGet, "/api/reservations")
+	require.Len(t, gets, 1)
+	assert.Contains(t, gets[0].Query, "phone=%2B573005551234")
+	assert.NotContains(t, gets[0].Query, "identity_")
+}
+
+func TestCancelMyReservation_OtherIdentityNotFound(t *testing.T) {
+	stored := []*dto.Reservation{
+		{ID: testReservationID, ContactIdentities: []dto.ChannelIdentity{waIdentity(callerUserID)}, Name: "Ana", PartySize: 2, StartsAt: time.Now().Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
+		{ID: "019a0000-0000-7000-8000-0000000000b2", ContactIdentities: []dto.ChannelIdentity{waIdentity(otherUserID)}, Status: dto.ReservationStatusConfirmed},
+	}
+	backend := reservationBackend(t, stored)
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, nil))
+
+	text, isErr := call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": "019a0000-0000-7000-8000-0000000000b2"})
+
+	assert.True(t, isErr)
+	assert.Equal(t, errReservationNotFound.Error(), text)
+	posts := backend.requestsTo(http.MethodPost, "/api/reservations/")
+	require.Len(t, posts, 1)
+	assert.JSONEq(t, `{"customer_identity":{"channel":"whatsapp","id":"CO.1708865504238704"}}`, string(posts[0].Body))
+
+	text, isErr = call(t, cs, "cancel_my_reservation", map[string]any{"reservation_id": testReservationID})
+	require.False(t, isErr, text)
+	assert.Contains(t, text, `"status":"cancelled"`)
+}
+
+func TestGetMyReservations_ModelNamedOtherUserID(t *testing.T) {
+	backend := reservationBackend(t, identityStore(time.Now()))
+	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, nil))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "get_my_reservations", Arguments: map[string]any{"identity_id": otherUserID, "customer_identity": map[string]any{"channel": "whatsapp", "id": otherUserID}},
+	})
+
+	require.True(t, err != nil || res.IsError, "the tool takes no identity argument, so naming one is refused")
+	assert.Empty(t, backend.recorded(), "zero backend requests")
+
+	text, isErr := call(t, cs, "get_my_reservations", nil)
+	require.False(t, isErr, text)
+	assert.Contains(t, text, "r-mine", "only the header's identity is ever looked up")
+	assert.NotContains(t, text, "Luis")
+	gets := backend.requestsTo(http.MethodGet, "/api/reservations")
+	require.Len(t, gets, 1)
+	assert.NotContains(t, gets[0].Query, otherUserID)
 }

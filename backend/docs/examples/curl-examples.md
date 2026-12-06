@@ -1172,6 +1172,30 @@ curl -X POST "$BASE_URL/reservations" \
   }'
 ```
 
+### Enter a Booking Without a Phone
+
+```bash
+curl -X POST "$BASE_URL/reservations" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Laura", "party_size": 2, "starts_at": "2026-12-07T20:00:00-05:00", "source": "staff"}'
+# 201 {..."contact_phone":null,..."status":"confirmed"...}
+```
+
+### Request a Table for a WhatsApp User Who Hides Their Number
+
+```bash
+curl -X POST "$BASE_URL/reservations" \
+  -H "Authorization: Bearer $AGENT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"customer_identity": {"channel": "whatsapp", "id": "CO.1708865504238704"}, "name": "Ana", "party_size": 2,
+       "starts_at": "2026-12-07T20:00:00-05:00", "source": "whatsapp", "origin": {"channel_id": "ch_1"}}'
+# 201 {..."contact_phone":null...}
+# List: ?identity_channel=whatsapp&identity_id=CO.1708865504238704&from=...; cancel: {"customer_identity": {"channel": "whatsapp", "id": "..."}}
+# Neither customer_phone nor customer_identity: 400 {..."field":"customer_phone"}
+# An instagram identity on a whatsapp reservation: 400 {..."field":"customer_identity.channel"}
+```
+
 ### Request a Table as the Agent (confirmed or requested, as the policy decides)
 
 ```bash

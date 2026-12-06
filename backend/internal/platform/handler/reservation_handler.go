@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
@@ -24,7 +25,8 @@ func NewReservationHandler(reservations *service.ReservationService) *Reservatio
 
 func (h *ReservationHandler) ListHandler(c *gin.Context) {
 	result, err := h.reservations.List(c.Request.Context(), dto.ReservationListQuery{
-		Date: c.Query("date"), Status: c.Query("status"), Phone: c.Query("phone"), From: c.Query("from"),
+		Date: c.Query("date"), Status: c.Query("status"), Phone: c.Query("phone"),
+		IdentityChannel: c.Query("identity_channel"), IdentityID: c.Query("identity_id"), From: c.Query("from"),
 	})
 	if err != nil {
 		respondCRMError(c, "listing reservations", err)
@@ -91,8 +93,8 @@ func (h *ReservationHandler) DeclineHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// CancelHandler cancels as staff with reservations:manage, otherwise for the guest whose phone is
-// in the body, which only finds that guest's own reservations.
+// CancelHandler cancels as staff with reservations:manage, otherwise for the guest whose phone or
+// channel identity is in the body, which only finds that guest's own reservations.
 func (h *ReservationHandler) CancelHandler(c *gin.Context) {
 	var req dto.CancelReservationRequest
 	if c.Request.ContentLength != 0 {
@@ -108,11 +110,15 @@ func (h *ReservationHandler) CancelHandler(c *gin.Context) {
 	if permissions.HasPermission(callerRoles(c), permissions.ReservationsManage) {
 		result, err = h.reservations.CancelByStaff(c.Request.Context(), c.Param("id"))
 	} else {
-		if req.CustomerPhone == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "customer_phone is required", "code": "VALIDATION_ERROR", "field": "customer_phone"})
+		who := dto.CustomerIdentity{Phone: trimmed(req.CustomerPhone)}
+		if id := req.CustomerIdentity; id != nil && strings.TrimSpace(id.Channel) != "" && strings.TrimSpace(id.ID) != "" {
+			who.Identity = id
+		}
+		if who.Empty() {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "customer_phone or customer_identity is required", "code": "VALIDATION_ERROR", "field": "customer_phone"})
 			return
 		}
-		result, err = h.reservations.CancelByCustomer(c.Request.Context(), c.Param("id"), *req.CustomerPhone)
+		result, err = h.reservations.CancelByCustomer(c.Request.Context(), c.Param("id"), who)
 	}
 	if err != nil {
 		respondCRMError(c, "cancelling reservation", err)
@@ -200,4 +206,11 @@ func respondCRMError(c *gin.Context, action string, err error) {
 		log.Printf("Error %s: %v", action, err)
 		RespondError(c, err)
 	}
+}
+
+func trimmed(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
 }

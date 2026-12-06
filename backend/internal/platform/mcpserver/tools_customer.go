@@ -20,6 +20,7 @@ import (
 
 	"laguna-escondida/backend/internal/domain/aggregate/shared"
 	"laguna-escondida/backend/internal/domain/dto"
+	domainError "laguna-escondida/backend/internal/domain/error"
 )
 
 // Set by the agent runtime from the messaging channel, never by the model: no customer tool
@@ -27,6 +28,9 @@ import (
 const (
 	customerPhoneHeader    = "X-Customer-Phone"
 	customerLocationHeader = "X-Customer-Location"
+	// The guest's messaging channel and their user id on it; an id is only meaningful with its channel.
+	customerChannelHeader = "X-Customer-Channel"
+	customerUserIDHeader  = "X-Customer-User-Id"
 
 	// Where the conversation came from: forwarded as the created item's origin, never shown to the model.
 	channelIDHeader               = "X-Channel-Id"
@@ -72,6 +76,43 @@ func customerPhone(req *mcp.CallToolRequest) (string, error) {
 		return "", fmt.Errorf("the customer phone in %s is not a valid international number", customerPhoneHeader)
 	}
 	return phone.Value(), nil
+}
+
+// customerIdentity reads the identity headers for the reservation tools. Only WhatsApp verifies a phone,
+// so from any other channel a phone header is refused: a web visitor could type anyone's number.
+func customerIdentity(req *mcp.CallToolRequest) (dto.CustomerIdentity, error) {
+	var who dto.CustomerIdentity
+	channel := headerValue(req, customerChannelHeader)
+	userID := headerValue(req, customerUserIDHeader)
+	rawPhone := headerValue(req, customerPhoneHeader)
+	if userID != "" && channel == "" {
+		return who, fmt.Errorf("the customer user id in %s needs its channel in %s", customerUserIDHeader, customerChannelHeader)
+	}
+	if rawPhone != "" && channel != "" && channel != dto.ChannelWhatsApp {
+		return who, fmt.Errorf("%s is only accepted from WhatsApp, which verifies the number; %s is %q", customerPhoneHeader, customerChannelHeader, channel)
+	}
+	if rawPhone != "" {
+		phone, err := shared.NewInternationalPhone(rawPhone)
+		if err != nil {
+			return who, fmt.Errorf("the customer phone in %s is not a valid international number", customerPhoneHeader)
+		}
+		who.Phone = phone.Value()
+	}
+	if userID != "" {
+		identity, err := shared.NewChannelIdentity(channel, userID)
+		var validation *domainError.ValidationError
+		if errors.As(err, &validation) && validation.Field == "customer_identity.channel" {
+			return who, fmt.Errorf("the channel in %s is not supported", customerChannelHeader)
+		}
+		if err != nil {
+			return who, fmt.Errorf("the customer user id in %s is not a valid %s user id", customerUserIDHeader, channel)
+		}
+		who.Identity = &identity
+	}
+	if who.Empty() {
+		return who, fmt.Errorf("the customer identity is missing: the channel sent neither %s nor %s", customerPhoneHeader, customerUserIDHeader)
+	}
+	return who, nil
 }
 
 // customerLocation reads the pin the customer shared, as "<latitude>,<longitude>".

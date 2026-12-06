@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -131,4 +132,27 @@ func TestReservationService_Decline_PublishesNothing(t *testing.T) {
 	_, err := f.service.Decline(crmContext(), stored.ID, strPtr("Fully booked"))
 
 	require.NoError(t, err)
+}
+
+func TestGuestPhoneOmittedWhenEmpty(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	publisher := mocks.NewMockEventPublisher(t)
+	withPublisher(f, crmSettings(t), publisher)
+	f.contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-laura"}, nil).Once()
+	f.repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+	var got ports.DomainEvent
+	capture(publisher, "dto.ReservationConfirmed", &got)
+	req := agentReservationRequest(now)
+	req.Source, req.Origin, req.CustomerPhone, req.Name = dto.ReservationSourceStaff, nil, "", "Laura"
+
+	_, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	event, ok := got.(dto.ReservationConfirmed)
+	require.True(t, ok)
+	body, err := json.Marshal(event)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "guest_phone")
+	assert.Contains(t, string(body), `"guest_name":"Laura"`)
 }

@@ -3,6 +3,7 @@ package reservations
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func TestReservations_TheAgentRequestsAndStaffConfirm(t *testing.T) {
 
 	requested := c.agentReservation(r, "573005551234", "Ana", at(tomorrow, 20, 0))
 	assert.Equal(t, dto.ReservationStatusRequested, requested.Status)
-	assert.Equal(t, guestPhone, requested.ContactPhone)
+	assert.Equal(t, guestPhone, *requested.ContactPhone)
 
 	refused := c.withKey(r.agentKey, http.MethodPost, "/api/reservations/"+requested.ID+"/confirm", nil)
 	assert.Equal(t, http.StatusForbidden, refused.status, "the agent cannot confirm")
@@ -102,7 +103,7 @@ func TestReservations_TonightsListInTimeOrder(t *testing.T) {
 	require.Len(t, list.Reservations, 3, "only that local day, in every state")
 	assert.Equal(t, []string{early.ID, middle.ID, late.ID},
 		[]string{list.Reservations[0].ID, list.Reservations[1].ID, list.Reservations[2].ID})
-	assert.Equal(t, "+573005559876", list.Reservations[0].ContactPhone)
+	assert.Equal(t, "+573005559876", *list.Reservations[0].ContactPhone)
 	assert.Equal(t, dto.ReservationStatusDeclined, list.Reservations[1].Status)
 	assert.Equal(t, "Fully booked", *list.Reservations[1].DeclineReason)
 
@@ -138,6 +139,129 @@ func TestReservations_TheGuestCancelsOnlyTheirOwn(t *testing.T) {
 	var theirsNow dto.Reservation
 	c.withKey(r.managerKey, http.MethodGet, "/api/reservations/"+theirs.ID, nil).decode(t, &theirsNow)
 	assert.Equal(t, dto.ReservationStatusRequested, theirsNow.Status, "unchanged")
+}
+
+func TestStaffCreatesWithoutPhone(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+	day := localDay(t, 1)
+	for _, name := range []string{"Laura", "Pedro"} {
+		resp := c.withKey(r.managerKey, http.MethodPost, "/api/reservations", map[string]any{
+			"name": name, "party_size": 2, "starts_at": at(day, 20, 0), "source": "staff",
+		})
+		require.Equal(t, http.StatusCreated, resp.status, string(resp.body))
+		assert.Contains(t, string(resp.body), `"contact_phone":null`)
+	}
+
+	resp := c.withKey(r.managerKey, http.MethodGet, "/api/reservations?date="+day.Format(time.DateOnly), nil)
+
+	require.Equal(t, http.StatusOK, resp.status, string(resp.body))
+	var list dto.ReservationListResponse
+	resp.decode(t, &list)
+	require.Len(t, list.Reservations, 2)
+	for _, got := range list.Reservations {
+		assert.Nil(t, got.ContactPhone)
+		assert.Equal(t, dto.ReservationStatusConfirmed, got.Status)
+	}
+	assert.NotEqual(t, list.Reservations[0].ContactID, list.Reservations[1].ContactID, "guests with neither never merge")
+}
+
+func TestInvalidPhoneStill400(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+
+	resp := c.withKey(r.managerKey, http.MethodPost, "/api/reservations", map[string]any{
+		"customer_phone": "12", "name": "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "staff",
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.status, string(resp.body))
+	assert.Contains(t, string(resp.body), "customer_phone")
+}
+
+func TestAgentCancelWithoutIdentity400(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+	staff := c.withKey(r.managerKey, http.MethodPost, "/api/reservations", map[string]any{
+		"name": "Laura", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "staff",
+	})
+	require.Equal(t, http.StatusCreated, staff.status, string(staff.body))
+	var phoneless dto.Reservation
+	staff.decode(t, &phoneless)
+
+	for _, body := range []map[string]any{nil, {}, {"customer_phone": "", "customer_identity": map[string]any{"channel": "whatsapp", "id": "  "}}} {
+		resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations/"+phoneless.ID+"/cancel", body)
+		assert.Equal(t, http.StatusBadRequest, resp.status, string(resp.body))
+	}
+	other := c.withKey(r.agentKey, http.MethodPost, "/api/reservations/"+phoneless.ID+"/cancel",
+		map[string]any{"customer_identity": map[string]any{"channel": "whatsapp", "id": "CO.1708865504238704"}})
+	assert.Equal(t, http.StatusNotFound, other.status)
+
+	var still dto.Reservation
+	c.withKey(r.managerKey, http.MethodGet, "/api/reservations/"+phoneless.ID, nil).decode(t, &still)
+	assert.Equal(t, dto.ReservationStatusConfirmed, still.Status, "unchanged")
+}
+
+func whatsAppIdentity(id string) map[string]any {
+	return map[string]any{"channel": "whatsapp", "id": id}
+}
+
+func TestAgentBooksListsAndCancelsByIdentity(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+	const mineID, theirsID = "CO.1708865504238704", "CO.1869986527527817"
+	book := func(userID, name string) dto.Reservation {
+		resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
+			"customer_identity": whatsAppIdentity(userID), "name": name, "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+			"origin": map[string]any{"channel_id": "ch_1"},
+		})
+		require.Equal(t, http.StatusCreated, resp.status, string(resp.body))
+		assert.NotContains(t, string(resp.body), userID, "the identity stays internal")
+		var created dto.Reservation
+		resp.decode(t, &created)
+		return created
+	}
+	first := book(mineID, "Ana")
+	second := book(mineID, "Ana")
+	theirs := book(theirsID, "Luis")
+	assert.Equal(t, first.ContactID, second.ContactID, "one contact per channel identity")
+
+	neither := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
+		"name": "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+	})
+	assert.Equal(t, http.StatusBadRequest, neither.status, string(neither.body))
+
+	from := time.Now().Add(-24 * time.Hour).Format(time.RFC3339)
+	listed := c.withKey(r.agentKey, http.MethodGet, "/api/reservations?identity_channel=whatsapp&identity_id="+mineID+"&from="+url.QueryEscape(from), nil)
+	require.Equal(t, http.StatusOK, listed.status, string(listed.body))
+	var list dto.ReservationListResponse
+	listed.decode(t, &list)
+	require.Len(t, list.Reservations, 2)
+	assert.NotContains(t, string(listed.body), mineID)
+
+	otherChannel := c.withKey(r.agentKey, http.MethodGet, "/api/reservations?identity_channel=tiktok&identity_id="+mineID+"&from="+url.QueryEscape(from), nil)
+	require.Equal(t, http.StatusOK, otherChannel.status, string(otherChannel.body))
+	var none dto.ReservationListResponse
+	otherChannel.decode(t, &none)
+	assert.Empty(t, none.Reservations, "an id matches only on its own channel")
+
+	foreign := c.withKey(r.agentKey, http.MethodPost, "/api/reservations/"+theirs.ID+"/cancel", map[string]any{"customer_identity": whatsAppIdentity(mineID)})
+	assert.Equal(t, http.StatusNotFound, foreign.status)
+	own := c.withKey(r.agentKey, http.MethodPost, "/api/reservations/"+first.ID+"/cancel", map[string]any{"customer_identity": whatsAppIdentity(mineID)})
+	require.Equal(t, http.StatusOK, own.status, string(own.body))
+}
+
+func TestAgentBookingFromInstagramRefused(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+
+	resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
+		"customer_identity": map[string]any{"channel": "instagram", "id": "17841400000000000"},
+		"name":              "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+		"origin": map[string]any{"channel_id": "ch_1"},
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.status, string(resp.body))
+	assert.Contains(t, string(resp.body), `"field":"customer_identity.channel"`)
 }
 
 func TestContacts_ARegularsHistory(t *testing.T) {

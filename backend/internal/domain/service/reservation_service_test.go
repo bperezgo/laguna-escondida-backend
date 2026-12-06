@@ -80,7 +80,7 @@ func agentReservationRequest(now time.Time) *dto.CreateReservationRequest {
 
 func storedReservation(status dto.ReservationStatus, startsAt time.Time) *dto.Reservation {
 	return &dto.Reservation{
-		ID: "r1", ContactID: "contact-1", ContactPhone: crmPhone, Name: "Ana", PartySize: 6, StartsAt: startsAt,
+		ID: "r1", ContactID: "contact-1", ContactPhone: strPtr(crmPhone), Name: "Ana", PartySize: 6, StartsAt: startsAt,
 		Source: dto.ReservationSourceWhatsApp, Status: status,
 		Origin: dto.Origin{ChannelID: strPtr(crmChannel), ConversationID: strPtr(crmConvID)},
 	}
@@ -96,7 +96,7 @@ func TestReservationService_Create_FromTheAgentIsRequested(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dto.ReservationStatusRequested, result.Status)
 	assert.Equal(t, dto.ReservationSourceWhatsApp, result.Source)
-	assert.Equal(t, crmPhone, result.ContactPhone)
+	assert.Equal(t, crmPhone, *result.ContactPhone)
 	assert.Equal(t, "contact-1", result.ContactID)
 	assert.Equal(t, crmChannel, *result.Origin.ChannelID)
 	assert.Equal(t, crmConvID, *result.Origin.ConversationID)
@@ -131,7 +131,7 @@ func TestReservationService_Create_StaffBookingsAreConfirmed(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, dto.ReservationStatusConfirmed, result.Status)
-			assert.Equal(t, crmPhone, result.ContactPhone, "a national number is read in the home region")
+			assert.Equal(t, crmPhone, *result.ContactPhone, "a national number is read in the home region")
 			assert.Empty(t, f.outbox.events(), "no channel, nothing to tell marketing-app")
 		})
 	}
@@ -555,7 +555,7 @@ func TestReservationService_CancelByCustomer(t *testing.T) {
 			f := newReservationFixture(t, now)
 			f.holds(tt.stored)
 
-			result, err := f.service.CancelByCustomer(crmContext(), "r1", tt.phone)
+			result, err := f.service.CancelByCustomer(crmContext(), "r1", dto.CustomerIdentity{Phone: tt.phone})
 
 			if !tt.wantOK {
 				require.ErrorIs(t, err, domainError.ErrReservationNotFound, "the same answer as an unknown id")
@@ -580,10 +580,10 @@ func TestReservationService_CancelByCustomer_UnknownIDAndBadPhone(t *testing.T) 
 	f := newReservationFixture(t, now)
 	f.repo.EXPECT().FindByID(mock.Anything, "nope").Return(nil, domainError.ErrReservationNotFound).Once()
 
-	_, err := f.service.CancelByCustomer(crmContext(), "nope", crmPhone)
+	_, err := f.service.CancelByCustomer(crmContext(), "nope", dto.CustomerIdentity{Phone: crmPhone})
 	require.ErrorIs(t, err, domainError.ErrReservationNotFound)
 
-	_, err = f.service.CancelByCustomer(crmContext(), "r1", "12")
+	_, err = f.service.CancelByCustomer(crmContext(), "r1", dto.CustomerIdentity{Phone: "12"})
 	var validation *domainError.ValidationError
 	require.ErrorAs(t, err, &validation)
 }
@@ -770,4 +770,212 @@ func sameReservationFilter(got, want dto.ReservationListFilter) bool {
 		}
 	}
 	return true
+}
+
+const (
+	guestUserID      = "CO.1708865504238704"
+	otherGuestUserID = "CO.1869986527527817"
+)
+
+func guestWhatsApp(id string) *dto.ChannelIdentity {
+	return &dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: id}
+}
+
+func TestReservationService_Create(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+
+	t.Run("staff_without_phone_confirmed", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		f.contacts.EXPECT().Touch(mock.Anything, mock.MatchedBy(func(touch dto.ContactTouch) bool {
+			return touch.Phone == "" && touch.Identity == nil && *touch.Name == "Laura"
+		})).Return(&dto.Contact{ID: "contact-laura"}, nil).Once()
+		f.repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+		req := agentReservationRequest(now)
+		req.Source, req.Origin, req.CustomerPhone, req.Name, req.PartySize = dto.ReservationSourceStaff, nil, "  ", "Laura", 2
+
+		result, err := f.service.Create(crmContext(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, dto.ReservationStatusConfirmed, result.Status)
+		assert.Nil(t, result.ContactPhone)
+		assert.Equal(t, "contact-laura", result.ContactID)
+		body, err := json.Marshal(result)
+		require.NoError(t, err)
+		assert.Contains(t, string(body), `"contact_phone":null`)
+	})
+
+	t.Run("whatsapp_identity_only", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		f.contacts.EXPECT().Touch(mock.Anything, mock.MatchedBy(func(touch dto.ContactTouch) bool {
+			return touch.Phone == "" && touch.Identity != nil && *touch.Identity == *guestWhatsApp(guestUserID)
+		})).Return(&dto.Contact{ID: "contact-1", Identities: []dto.ChannelIdentity{*guestWhatsApp(guestUserID)}}, nil).Once()
+		f.repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+		req := agentReservationRequest(now)
+		req.CustomerPhone, req.CustomerIdentity = "", &dto.ChannelIdentity{Channel: " whatsapp ", ID: " " + guestUserID}
+
+		result, err := f.service.Create(crmContext(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, dto.ReservationStatusRequested, result.Status)
+		assert.Nil(t, result.ContactPhone)
+		body, err := json.Marshal(result)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), guestUserID, "the identity stays internal")
+	})
+
+	t.Run("whatsapp_identity_contact_knows_the_phone", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		f.contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-1", Phone: crmPhone}, nil).Once()
+		f.repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+		req := agentReservationRequest(now)
+		req.CustomerPhone, req.CustomerIdentity = "", guestWhatsApp(guestUserID)
+
+		result, err := f.service.Create(crmContext(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, crmPhone, *result.ContactPhone)
+	})
+
+	invalid := []struct {
+		name   string
+		edit   func(*dto.CreateReservationRequest)
+		field  string
+		reason string
+	}{
+		{name: "whatsapp_neither_rejected_customer_phone", edit: func(r *dto.CreateReservationRequest) { r.CustomerPhone = "" }, field: "customer_phone",
+			reason: "a WhatsApp reservation needs the guest's phone or WhatsApp user id"},
+		{name: "whatsapp_with_instagram_identity_rejected", edit: func(r *dto.CreateReservationRequest) {
+			r.CustomerPhone, r.CustomerIdentity = "", &dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "17841400000000000"}
+		}, field: "customer_identity.channel", reason: "a WhatsApp reservation takes a WhatsApp user id"},
+		{name: "invalid_phone_still_rejected", edit: func(r *dto.CreateReservationRequest) {
+			r.Source, r.Origin, r.CustomerPhone = dto.ReservationSourceStaff, nil, "12"
+		}, field: "customer_phone", reason: "must be a valid phone number"},
+		{name: "malformed_identity_rejected", edit: func(r *dto.CreateReservationRequest) {
+			r.CustomerPhone, r.CustomerIdentity = "", guestWhatsApp("CO.<script>")
+		}, field: "customer_identity.id", reason: "is not a valid whatsapp user id"},
+		{name: "unknown_channel_rejected", edit: func(r *dto.CreateReservationRequest) {
+			r.CustomerPhone, r.CustomerIdentity = "", &dto.ChannelIdentity{Channel: "snapchat", ID: "abc"}
+		}, field: "customer_identity.channel", reason: "must be one of whatsapp, instagram, messenger, tiktok, web"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newReservationFixture(t, now)
+			req := agentReservationRequest(now)
+			tt.edit(req)
+
+			_, err := f.service.Create(crmContext(), req)
+
+			var validation *domainError.ValidationError
+			require.ErrorAs(t, err, &validation)
+			assert.Equal(t, tt.field, validation.Field)
+			assert.Equal(t, tt.reason, validation.Reason)
+			f.contacts.AssertNotCalled(t, "Touch", mock.Anything, mock.Anything)
+			f.repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestReservationService_CancelByCustomer_Identity(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	held := func(identities ...dto.ChannelIdentity) *dto.Reservation {
+		r := storedReservation(dto.ReservationStatusConfirmed, now.Add(24*time.Hour))
+		r.ContactPhone, r.ContactIdentities = nil, identities
+		return r
+	}
+	phoneless := held()
+	phoneless.Source = dto.ReservationSourceStaff
+	messenger := dto.ChannelIdentity{Channel: dto.ChannelMessenger, ID: "6123456789012345"}
+
+	tests := []struct {
+		name   string
+		stored *dto.Reservation
+		who    dto.CustomerIdentity
+		wantOK bool
+	}{
+		{name: "empty_identity_not_found", stored: held(), who: dto.CustomerIdentity{}},
+		{name: "identity_owner_cancels", stored: held(*guestWhatsApp(guestUserID)), who: dto.CustomerIdentity{Identity: guestWhatsApp(guestUserID)}, wantOK: true},
+		{name: "other_identity_not_found", stored: held(*guestWhatsApp(otherGuestUserID)), who: dto.CustomerIdentity{Identity: guestWhatsApp(guestUserID)}},
+		{name: "same_id_other_channel_not_found", stored: held(messenger),
+			who: dto.CustomerIdentity{Identity: &dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: messenger.ID}}},
+		{name: "phoneless_staff_reservation_not_found_for_phone", stored: phoneless, who: dto.CustomerIdentity{Phone: crmPhone}},
+		{name: "phoneless_staff_reservation_not_found_for_identity", stored: phoneless, who: dto.CustomerIdentity{Identity: guestWhatsApp(guestUserID)}},
+		{name: "phone_wins_over_identity", stored: held(*guestWhatsApp(guestUserID)), who: dto.CustomerIdentity{Phone: crmPhone, Identity: guestWhatsApp(guestUserID)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newReservationFixture(t, now)
+			f.holds(tt.stored)
+
+			result, err := f.service.CancelByCustomer(crmContext(), "r1", tt.who)
+
+			if !tt.wantOK {
+				require.ErrorIs(t, err, domainError.ErrReservationNotFound)
+				assert.Nil(t, f.updated, "unchanged")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, dto.ReservationStatusCancelled, result.Status)
+		})
+	}
+
+	t.Run("malformed_identity", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		_, err := f.service.CancelByCustomer(crmContext(), "r1", dto.CustomerIdentity{Identity: guestWhatsApp("CO.<script>")})
+		var validation *domainError.ValidationError
+		require.ErrorAs(t, err, &validation)
+		assert.Equal(t, "customer_identity.id", validation.Field)
+	})
+}
+
+func TestReservationService_List(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	from := crmAt(t, 7, 15, 0)
+	sameIdentity := func(got, want *dto.ChannelIdentity) bool {
+		return (got == nil) == (want == nil) && (got == nil || *got == *want)
+	}
+
+	t.Run("filter_by_identity", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		want := dto.ReservationListFilter{From: &from}
+		f.repo.EXPECT().List(mock.Anything, mock.MatchedBy(func(got dto.ReservationListFilter) bool {
+			return sameReservationFilter(got, want) && sameIdentity(got.Identity, guestWhatsApp(guestUserID))
+		})).Return([]*dto.Reservation{{ID: "r1"}}, nil).Once()
+
+		result, err := f.service.List(crmContext(), dto.ReservationListQuery{IdentityChannel: "whatsapp", IdentityID: guestUserID, From: from.Format(time.RFC3339)})
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, result.Total)
+	})
+
+	t.Run("phone_wins_over_identity", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		want := dto.ReservationListFilter{Phone: crmPhone, From: &from}
+		f.repo.EXPECT().List(mock.Anything, mock.MatchedBy(func(got dto.ReservationListFilter) bool {
+			return sameReservationFilter(got, want) && got.Identity == nil
+		})).Return(nil, nil).Once()
+
+		_, err := f.service.List(crmContext(), dto.ReservationListQuery{Phone: crmPhone, IdentityChannel: "whatsapp", IdentityID: guestUserID, From: from.Format(time.RFC3339)})
+
+		require.NoError(t, err)
+	})
+
+	invalid := []struct {
+		name  string
+		query dto.ReservationListQuery
+		field string
+	}{
+		{name: "identity_channel_without_id_rejected", query: dto.ReservationListQuery{IdentityChannel: "whatsapp"}, field: "identity_channel"},
+		{name: "identity_id_without_channel_rejected", query: dto.ReservationListQuery{IdentityID: guestUserID}, field: "identity_channel"},
+		{name: "malformed_identity_rejected", query: dto.ReservationListQuery{IdentityChannel: "whatsapp", IdentityID: "CO.<script>"}, field: "identity_id"},
+		{name: "unknown_channel_rejected", query: dto.ReservationListQuery{IdentityChannel: "snapchat", IdentityID: "abc"}, field: "identity_channel"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newReservationFixture(t, now)
+			_, err := f.service.List(crmContext(), tt.query)
+			var validation *domainError.ValidationError
+			require.ErrorAs(t, err, &validation)
+			assert.Equal(t, tt.field, validation.Field)
+		})
+	}
 }

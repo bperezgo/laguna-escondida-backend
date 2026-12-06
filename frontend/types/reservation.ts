@@ -25,8 +25,8 @@ export interface ReservationOrigin {
 export interface Reservation {
   id: string;
   contact_id: string;
-  /** E.164 */
-  contact_phone: string;
+  /** E.164, or null for a guest who gave no phone. */
+  contact_phone: string | null;
   name: string;
   party_size: number;
   /** RFC 3339, UTC */
@@ -51,7 +51,8 @@ export type ReservationAction = "confirm" | "decline" | "cancel" | "visited" | "
 
 /** What staff can create from the web; a whatsapp request only comes from the agent. */
 export interface CreateStaffReservationRequest {
-  customer_phone: string;
+  /** Omitted when the guest gave no number. */
+  customer_phone?: string;
   name: string;
   party_size: number;
   /** RFC 3339 with the organization's offset. */

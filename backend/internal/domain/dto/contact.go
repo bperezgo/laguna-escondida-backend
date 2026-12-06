@@ -37,24 +37,51 @@ type AttributionRequest struct {
 	CampaignName *string `json:"campaign_name,omitempty"`
 }
 
-// Contact is one guest phone within an organization.
-type Contact struct {
-	ID          string       `json:"id"`
-	Phone       string       `json:"phone"`
-	Name        *string      `json:"name,omitempty"`
-	FirstTouch  *Attribution `json:"first_touch,omitempty"`
-	FirstSeenAt time.Time    `json:"first_seen_at"`
-	LastSeenAt  time.Time    `json:"last_seen_at"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
+const (
+	ChannelWhatsApp  = "whatsapp"
+	ChannelInstagram = "instagram"
+	ChannelMessenger = "messenger"
+	ChannelTikTok    = "tiktok"
+	ChannelWeb       = "web"
+)
+
+// ChannelIdentity is a guest's user id on one messaging channel; an id means nothing without its channel.
+type ChannelIdentity struct {
+	Channel string `json:"channel"`
+	ID      string `json:"id"`
 }
 
-// ContactTouch is one reservation or agent order seen for a phone.
+// Contact is one guest within an organization, known by phone, by at most one user id per channel,
+// both or neither. Phone is "" when unknown.
+type Contact struct {
+	ID          string            `json:"id"`
+	Phone       string            `json:"phone"`
+	Identities  []ChannelIdentity `json:"identities,omitempty"`
+	Name        *string           `json:"name,omitempty"`
+	FirstTouch  *Attribution      `json:"first_touch,omitempty"`
+	FirstSeenAt time.Time         `json:"first_seen_at"`
+	LastSeenAt  time.Time         `json:"last_seen_at"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+}
+
+// ContactTouch is one reservation or agent order seen for a guest; "" and nil mean unknown.
 type ContactTouch struct {
 	Phone       string
+	Identity    *ChannelIdentity
 	Name        *string
 	Attribution *Attribution
 	At          time.Time
+}
+
+// CustomerIdentity is who a customer-scoped call acts for; "" and nil mean that key is absent.
+type CustomerIdentity struct {
+	Phone    string
+	Identity *ChannelIdentity
+}
+
+func (c CustomerIdentity) Empty() bool {
+	return c.Phone == "" && c.Identity == nil
 }
 
 type ContactDetail struct {

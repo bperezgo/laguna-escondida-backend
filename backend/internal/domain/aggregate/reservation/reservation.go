@@ -31,26 +31,28 @@ var transitions = map[dto.ReservationStatus][]dto.ReservationStatus{
 }
 
 type Aggregate struct {
-	id            string
-	contactID     string
-	contactPhone  string
-	name          string
-	partySize     int
-	startsAt      time.Time
-	notes         *string
-	source        dto.ReservationSource
-	status        dto.ReservationStatus
-	pendingReason *dto.ReservationPendingReason
-	declineReason *string
-	cancelledBy   *dto.ReservationCancelledBy
-	visitedAt     *time.Time
-	origin        dto.Origin
-	createdAt     time.Time
-	updatedAt     time.Time
+	id                string
+	contactID         string
+	contactPhone      *string
+	contactIdentities []dto.ChannelIdentity
+	name              string
+	partySize         int
+	startsAt          time.Time
+	notes             *string
+	source            dto.ReservationSource
+	status            dto.ReservationStatus
+	pendingReason     *dto.ReservationPendingReason
+	declineReason     *string
+	cancelledBy       *dto.ReservationCancelledBy
+	visitedAt         *time.Time
+	origin            dto.Origin
+	createdAt         time.Time
+	updatedAt         time.Time
 }
 
 // NewFromCreateRequest validates a new reservation. A WhatsApp request is stored as decided (requested
 // when decided is zero); anything staff enter is already confirmed.
+// phone is the contact's, "" when it has none.
 func NewFromCreateRequest(req *dto.CreateReservationRequest, contactID, phone string, origin dto.Origin, decided Decision, now time.Time) (*Aggregate, error) {
 	name, err := validateName(req.Name)
 	if err != nil {
@@ -71,10 +73,14 @@ func NewFromCreateRequest(req *dto.CreateReservationRequest, contactID, phone st
 	if err != nil {
 		return nil, err
 	}
+	var contactPhone *string
+	if phone != "" {
+		contactPhone = &phone
+	}
 	return &Aggregate{
 		id:            uuid.Must(uuid.NewV7()).String(),
 		contactID:     contactID,
-		contactPhone:  phone,
+		contactPhone:  contactPhone,
 		name:          name,
 		partySize:     req.PartySize,
 		startsAt:      startsAt,
@@ -96,22 +102,23 @@ func ValidateRequest(req *dto.CreateReservationRequest, now time.Time) error {
 
 func FromDTO(r *dto.Reservation) *Aggregate {
 	return &Aggregate{
-		id:            r.ID,
-		contactID:     r.ContactID,
-		contactPhone:  r.ContactPhone,
-		name:          r.Name,
-		partySize:     r.PartySize,
-		startsAt:      r.StartsAt,
-		notes:         r.Notes,
-		source:        r.Source,
-		status:        r.Status,
-		pendingReason: r.PendingReason,
-		declineReason: r.DeclineReason,
-		cancelledBy:   r.CancelledBy,
-		visitedAt:     r.VisitedAt,
-		origin:        r.Origin,
-		createdAt:     r.CreatedAt,
-		updatedAt:     r.UpdatedAt,
+		id:                r.ID,
+		contactID:         r.ContactID,
+		contactPhone:      r.ContactPhone,
+		contactIdentities: r.ContactIdentities,
+		name:              r.Name,
+		partySize:         r.PartySize,
+		startsAt:          r.StartsAt,
+		notes:             r.Notes,
+		source:            r.Source,
+		status:            r.Status,
+		pendingReason:     r.PendingReason,
+		declineReason:     r.DeclineReason,
+		cancelledBy:       r.CancelledBy,
+		visitedAt:         r.VisitedAt,
+		origin:            r.Origin,
+		createdAt:         r.CreatedAt,
+		updatedAt:         r.UpdatedAt,
 	}
 }
 
@@ -190,28 +197,42 @@ func (a *Aggregate) Status() dto.ReservationStatus {
 	return a.status
 }
 
-func (a *Aggregate) ContactPhone() string {
-	return a.contactPhone
+// BelongsTo never matches an empty identity; the phone, when given, is the only key compared, and
+// a user id matches only together with its channel.
+func (a *Aggregate) BelongsTo(who dto.CustomerIdentity) bool {
+	if who.Phone != "" {
+		return a.contactPhone != nil && *a.contactPhone == who.Phone
+	}
+	if who.Identity == nil || who.Identity.ID == "" {
+		return false
+	}
+	for _, identity := range a.contactIdentities {
+		if identity == *who.Identity {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Aggregate) ToDTO() *dto.Reservation {
 	return &dto.Reservation{
-		ID:            a.id,
-		ContactID:     a.contactID,
-		ContactPhone:  a.contactPhone,
-		Name:          a.name,
-		PartySize:     a.partySize,
-		StartsAt:      a.startsAt,
-		Notes:         a.notes,
-		Source:        a.source,
-		Status:        a.status,
-		PendingReason: a.pendingReason,
-		DeclineReason: a.declineReason,
-		CancelledBy:   a.cancelledBy,
-		VisitedAt:     a.visitedAt,
-		Origin:        a.origin,
-		CreatedAt:     a.createdAt,
-		UpdatedAt:     a.updatedAt,
+		ID:                a.id,
+		ContactID:         a.contactID,
+		ContactPhone:      a.contactPhone,
+		ContactIdentities: a.contactIdentities,
+		Name:              a.name,
+		PartySize:         a.partySize,
+		StartsAt:          a.startsAt,
+		Notes:             a.notes,
+		Source:            a.source,
+		Status:            a.status,
+		PendingReason:     a.pendingReason,
+		DeclineReason:     a.declineReason,
+		CancelledBy:       a.cancelledBy,
+		VisitedAt:         a.visitedAt,
+		Origin:            a.origin,
+		CreatedAt:         a.createdAt,
+		UpdatedAt:         a.updatedAt,
 	}
 }
 
