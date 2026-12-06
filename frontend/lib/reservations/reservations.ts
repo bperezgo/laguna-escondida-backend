@@ -148,9 +148,23 @@ export function attendanceOverdue(reservation: Reservation, now: number): boolea
   return now - new Date(reservation.starts_at).getTime() > ATTENDANCE_OVERDUE_MS;
 }
 
-/** A wa.me link for an E.164 phone. */
-export function whatsappLink(phone: string): string {
+/** A wa.me link for an E.164 phone, or null for a guest without one. */
+export function whatsappLink(phone: string | null): string | null {
+  if (!phone) return null;
   return `https://wa.me/${phone.replace(/\D/g, "")}`;
+}
+
+export interface ContactLinks {
+  phone: string;
+  tel: string;
+  whatsapp: string;
+}
+
+/** How to reach the guest, or null when staff took the booking without a phone. */
+export function contactLinks(reservation: Pick<Reservation, "contact_phone">): ContactLinks | null {
+  const phone = reservation.contact_phone;
+  if (!phone) return null;
+  return { phone, tel: `tel:${phone}`, whatsapp: `https://wa.me/${phone.replace(/\D/g, "")}` };
 }
 
 /** A request whose time has come without an answer; changing it no longer messages the guest. */

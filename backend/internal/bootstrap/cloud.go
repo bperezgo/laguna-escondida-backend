@@ -76,7 +76,8 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		cloudOrganizations, integrationCipher, cfg.PaymentLinks.APIURL, logger, nil)
 	// Each organization's signing secret is its marketing_app integration, read on every event.
 	marketingSecrets := service.MarketingAppSecrets{Integrations: integrations}
-	marketingEvents := service.NewMarketingEventService(marketingOutbox, cloudOrganizations, marketingSecrets, cfg.MarketingEvents.Enabled())
+	marketingEvents := service.NewMarketingEventService(marketingOutbox, cloudOrganizations, marketingSecrets, cfg.MarketingEvents.Enabled(),
+		service.WithMarketingEventLogger(logger))
 	logIgnoredMarketingEventsEnv(logger, cfg.MarketingEvents)
 
 	// Payment links are cloud-only too: the box neither creates links nor receives Wompi's events.

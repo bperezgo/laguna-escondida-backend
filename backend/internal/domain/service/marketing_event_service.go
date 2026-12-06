@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"time"
 
 	marketingEvent "laguna-escondida/backend/internal/domain/aggregate/marketing_event"
@@ -20,10 +22,22 @@ type MarketingEventService struct {
 	organizations ports.OrganizationRepository
 	secrets       ports.MarketingEventSecrets
 	enabled       bool
+	logger        *slog.Logger
 }
 
-func NewMarketingEventService(outbox ports.MarketingEventOutbox, organizations ports.OrganizationRepository, secrets ports.MarketingEventSecrets, enabled bool) *MarketingEventService {
-	return &MarketingEventService{outbox: outbox, organizations: organizations, secrets: secrets, enabled: enabled}
+type MarketingEventServiceOption func(*MarketingEventService)
+
+func WithMarketingEventLogger(logger *slog.Logger) MarketingEventServiceOption {
+	return func(s *MarketingEventService) { s.logger = logger }
+}
+
+func NewMarketingEventService(outbox ports.MarketingEventOutbox, organizations ports.OrganizationRepository, secrets ports.MarketingEventSecrets, enabled bool, opts ...MarketingEventServiceOption) *MarketingEventService {
+	s := &MarketingEventService{outbox: outbox, organizations: organizations, secrets: secrets, enabled: enabled,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *MarketingEventService) RecordOrder(ctx context.Context, eventType dto.MarketingEventType, subject dto.MarketingOrderSubject) error {
@@ -72,7 +86,7 @@ func (s *MarketingEventService) RecordDelivery(ctx context.Context, eventType dt
 
 func (s *MarketingEventService) RecordReservation(ctx context.Context, reservation *dto.Reservation, at time.Time) error {
 	eventType, reported := marketingEvent.ReservationEventType(reservation.Status)
-	if !reported || reservation.Origin.ChannelID == nil {
+	if !reported || reservation.Origin.ChannelID == nil || s.unreachableGuest(ctx, reservation, eventType) {
 		return nil
 	}
 	_, loc, ok, err := s.organization(ctx)
@@ -88,7 +102,7 @@ func (s *MarketingEventService) RecordReservation(ctx context.Context, reservati
 
 func (s *MarketingEventService) RecordReservationAttendance(ctx context.Context, reservation *dto.Reservation, previous dto.ReservationStatus, at time.Time) error {
 	eventType, reported := marketingEvent.AttendanceEventType(reservation.Status)
-	if !reported || reservation.Origin.ChannelID == nil {
+	if !reported || reservation.Origin.ChannelID == nil || s.unreachableGuest(ctx, reservation, eventType) {
 		return nil
 	}
 	_, loc, ok, err := s.organization(ctx)
@@ -100,6 +114,17 @@ func (s *MarketingEventService) RecordReservationAttendance(ctx context.Context,
 		return fmt.Errorf("%w: %w", domainError.ErrMarketingEventRecordError, err)
 	}
 	return s.append(ctx, event)
+}
+
+// unreachableGuest: marketing-app finds the guest by phone or by its own contact id; with neither the
+// event could not be delivered, so it is skipped and the reservation change goes ahead.
+func (s *MarketingEventService) unreachableGuest(ctx context.Context, reservation *dto.Reservation, eventType dto.MarketingEventType) bool {
+	if (reservation.ContactPhone != nil && *reservation.ContactPhone != "") || reservation.Origin.MarketingContactID != nil {
+		return false
+	}
+	s.logger.WarnContext(ctx, "skipped a reservation event: the guest has neither phone nor contact id",
+		slog.String("reservation_id", reservation.ID), slog.String("type", string(eventType)))
+	return true
 }
 
 func (s *MarketingEventService) RecordReservationCreated(ctx context.Context, reservation *dto.Reservation, at time.Time) error {

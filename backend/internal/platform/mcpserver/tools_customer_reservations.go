@@ -73,7 +73,7 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 			"restaurant's staff will confirm it, and that they will be messaged once it is confirmed or declined. " +
 			"pending_reason says why it waits for staff; it is for you, not a refusal.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in createMyReservationInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
@@ -82,13 +82,14 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 			return toolError(fmt.Errorf("the channel is missing: the channel did not send %s, so no confirmation could reach the customer; no reservation was created", channelIDHeader))
 		}
 		body, err := c.Post(ctx, "/api/reservations", dto.CreateReservationRequest{
-			CustomerPhone: phone,
-			Name:          in.Name,
-			PartySize:     in.PartySize,
-			StartsAt:      in.StartsAt,
-			Notes:         in.Notes,
-			Source:        dto.ReservationSourceWhatsApp,
-			Origin:        origin,
+			CustomerPhone:    who.Phone,
+			CustomerIdentity: who.Identity,
+			Name:             in.Name,
+			PartySize:        in.PartySize,
+			StartsAt:         in.StartsAt,
+			Notes:            in.Notes,
+			Source:           dto.ReservationSourceWhatsApp,
+			Origin:           origin,
 		})
 		if err != nil {
 			return backendFailure("the reservation was not created", err)
@@ -105,12 +106,19 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 		Description: "List this customer's reservations from yesterday on, newest first, each with its status: " +
 			"requested (waiting for staff), confirmed, declined, cancelled, visited or no_show.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
 		from := time.Now().Add(-customerReservationLookback).Format(time.RFC3339)
-		body, err := c.Get(ctx, "/api/reservations", query("phone", phone, "from", from))
+		params := query("phone", who.Phone, "from", from)
+		if who.Phone == "" {
+			if who.Identity == nil || who.Identity.Channel == "" || who.Identity.ID == "" {
+				return toolError(errors.New("the customer identity is missing"))
+			}
+			params = query("identity_channel", who.Identity.Channel, "identity_id", who.Identity.ID, "from", from)
+		}
+		body, err := c.Get(ctx, "/api/reservations", params)
 		if err != nil {
 			return backendFailure("the reservations could not be loaded", err)
 		}
@@ -120,8 +128,9 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 		}
 		views := make([]reservationView, 0, len(list.Reservations))
 		for _, r := range list.Reservations {
-			// Only the caller's, whatever the backend returned.
-			if r != nil && r.ContactPhone == phone {
+			// Only the caller's, whatever the backend returned. Identities are not in the JSON, so
+			// for one the backend's filter is the check.
+			if r != nil && (who.Phone == "" || (r.ContactPhone != nil && *r.ContactPhone == who.Phone)) {
 				views = append(views, viewReservation(r))
 			}
 		}
@@ -134,14 +143,18 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 		Description: "Cancel one of this customer's requested or confirmed reservations that has not started yet. " +
 			"Fails with reservation not found for any other id; then only staff can help.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in reservationIDInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
 		if _, parseErr := uuid.Parse(in.ReservationID); parseErr != nil {
 			return toolError(errReservationNotFound)
 		}
-		body, err := c.Post(ctx, "/api/reservations/"+url.PathEscape(in.ReservationID)+"/cancel", dto.CancelReservationRequest{CustomerPhone: &phone})
+		cancel := dto.CancelReservationRequest{CustomerPhone: &who.Phone}
+		if who.Phone == "" {
+			cancel = dto.CancelReservationRequest{CustomerIdentity: who.Identity}
+		}
+		body, err := c.Post(ctx, "/api/reservations/"+url.PathEscape(in.ReservationID)+"/cancel", cancel)
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
 			return toolError(errReservationNotFound)

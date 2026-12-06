@@ -65,7 +65,7 @@ func TestReservationService_Live_EachTransitionReachesTheScreens(t *testing.T) {
 		{"cancel", dto.ReservationStatusConfirmed, func(s *ReservationService) (*dto.Reservation, error) { return s.CancelByStaff(crmContext(), "r1") }, dto.ReservationStatusCancelled},
 		{"no-show", dto.ReservationStatusConfirmed, func(s *ReservationService) (*dto.Reservation, error) { return s.MarkNoShow(crmContext(), "r1") }, dto.ReservationStatusNoShow},
 		{"guest cancel", dto.ReservationStatusConfirmed, func(s *ReservationService) (*dto.Reservation, error) {
-			return s.CancelByCustomer(crmContext(), "r1", crmPhone)
+			return s.CancelByCustomer(crmContext(), "r1", dto.CustomerIdentity{Phone: crmPhone})
 		}, dto.ReservationStatusCancelled},
 	}
 	for _, tt := range tests {

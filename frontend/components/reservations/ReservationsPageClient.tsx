@@ -26,8 +26,8 @@ import {
   shiftDay,
   sortReservations,
   startsAtInZone,
+  contactLinks,
   summarize,
-  whatsappLink,
   type StatusFilter,
 } from "@/lib/reservations/reservations";
 import type { Reservation, ReservationAction, ReservationStatus } from "@/types/reservation";
@@ -104,6 +104,10 @@ function actionError(error: unknown): string {
     return error.message;
   }
   return "No se pudo cambiar la reserva. Intenta de nuevo.";
+}
+
+function NoPhone() {
+  return <span style={{ color: "var(--color-text-secondary)" }}>Sin teléfono</span>;
 }
 
 function cancelledByLabel(reservation: Reservation): string | null {
@@ -361,6 +365,7 @@ export default function ReservationsPageClient({
     const busy = busyId === reservation.id;
     const late = isOverdue(reservation, now);
     const actions = actionsFor(reservation, now);
+    const links = contactLinks(reservation);
     return (
       <li
         key={reservation.id}
@@ -376,11 +381,11 @@ export default function ReservationsPageClient({
           <span className={styles.name}>{reservation.name}</span>
           <span className={styles.queueMeta}>
             {reservation.party_size} {reservation.party_size === 1 ? "persona" : "personas"} ·{" "}
-            <a href={`tel:${reservation.contact_phone}`}>{reservation.contact_phone}</a>
-            {late && (
+            {links ? <a href={links.tel}>{links.phone}</a> : <NoPhone />}
+            {late && links && (
               <>
                 {" · "}
-                <a href={whatsappLink(reservation.contact_phone)} target="_blank" rel="noopener noreferrer">
+                <a href={links.whatsapp} target="_blank" rel="noopener noreferrer">
                   WhatsApp
                 </a>
               </>
@@ -409,6 +414,7 @@ export default function ReservationsPageClient({
     const actions = canManage ? actionsFor(reservation, now) : [];
     const busy = busyId === reservation.id;
     const cancelledBy = cancelledByLabel(reservation);
+    const links = contactLinks(reservation);
     return (
       <article
         key={reservation.id}
@@ -445,7 +451,7 @@ export default function ReservationsPageClient({
             )}
           </div>
           <div className={styles.meta}>
-            <a href={`tel:${reservation.contact_phone}`}>{reservation.contact_phone}</a>
+            {links ? <a href={links.tel}>{links.phone}</a> : <NoPhone />}
             <span>{SOURCE_LABEL[reservation.source]}</span>
             {cancelledBy && <span>{cancelledBy}</span>}
           </div>

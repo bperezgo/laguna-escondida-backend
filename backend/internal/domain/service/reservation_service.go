@@ -88,7 +88,7 @@ func (s *ReservationService) publishCreated(ctx context.Context, r *dto.Reservat
 	return s.publisher.Publish(ctx, dto.ReservationRequested{
 		DomainEventMeta: meta,
 		GuestName:       r.Name,
-		GuestPhone:      r.ContactPhone,
+		GuestPhone:      guestPhone(r),
 		PartySize:       r.PartySize,
 		StartsAt:        r.StartsAt,
 		Source:          r.Source,
@@ -107,7 +107,7 @@ func (s *ReservationService) publishConfirmed(ctx context.Context, r *dto.Reserv
 	return s.publisher.Publish(ctx, dto.ReservationConfirmed{
 		DomainEventMeta: meta,
 		GuestName:       r.Name,
-		GuestPhone:      r.ContactPhone,
+		GuestPhone:      guestPhone(r),
 		PartySize:       r.PartySize,
 		StartsAt:        r.StartsAt,
 		Source:          r.Source,
@@ -120,9 +120,18 @@ func (s *ReservationService) publishConfirmed(ctx context.Context, r *dto.Reserv
 // confirmed, and creates or updates the guest's contact in the same transaction.
 func (s *ReservationService) Create(ctx context.Context, req *dto.CreateReservationRequest) (*dto.Reservation, error) {
 	now := s.now()
-	phone, err := shared.NewPhone(req.CustomerPhone, s.phoneHomeRegion)
+	who, err := s.customerIdentity(req.CustomerPhone, req.CustomerIdentity)
 	if err != nil {
-		return nil, &domainError.ValidationError{Field: "customer_phone", Reason: "must be a valid phone number"}
+		return nil, err
+	}
+	if req.Source == dto.ReservationSourceWhatsApp {
+		if who.Empty() {
+			return nil, &domainError.ValidationError{Field: "customer_phone", Reason: "a WhatsApp reservation needs the guest's phone or WhatsApp user id"}
+		}
+		// Until reservations record the channel apart from their source, only WhatsApp books as whatsapp.
+		if who.Identity != nil && who.Identity.Channel != dto.ChannelWhatsApp {
+			return nil, &domainError.ValidationError{Field: "customer_identity.channel", Reason: "a WhatsApp reservation takes a WhatsApp user id"}
+		}
 	}
 	origin, dropped, err := shared.NewOrigin(req.Origin, now)
 	if err != nil {
@@ -138,7 +147,9 @@ func (s *ReservationService) Create(ctx context.Context, req *dto.CreateReservat
 	var created *dto.Reservation
 	err = s.unitOfWork.Do(ctx, func(ctx context.Context) error {
 		name := req.Name
-		contact, touchErr := s.contacts.Touch(ctx, dto.ContactTouch{Phone: phone.Value(), Name: &name, Attribution: origin.Attribution, At: now})
+		contact, touchErr := s.contacts.Touch(ctx, dto.ContactTouch{
+			Phone: who.Phone, Identity: who.Identity, Name: &name, Attribution: origin.Attribution, At: now,
+		})
 		if touchErr != nil {
 			return fmt.Errorf("%w: %w", domainError.ErrReservationOperation, touchErr)
 		}
@@ -149,7 +160,7 @@ func (s *ReservationService) Create(ctx context.Context, req *dto.CreateReservat
 				return decideErr
 			}
 		}
-		aggregate, buildErr := reservation.NewFromCreateRequest(req, contact.ID, phone.Value(), origin, decided, now)
+		aggregate, buildErr := reservation.NewFromCreateRequest(req, contact.ID, contact.Phone, origin, decided, now)
 		if buildErr != nil {
 			return buildErr
 		}
@@ -214,15 +225,18 @@ func (s *ReservationService) MarkVisited(ctx context.Context, id string) (*dto.R
 	return s.transition(ctx, id, func(a *reservation.Aggregate, now time.Time) error { return a.MarkVisited(now) })
 }
 
-// CancelByCustomer answers "not found" for another phone's reservation and for one the guest can
-// no longer cancel, so the agent learns nothing about ids that aren't the caller's.
-func (s *ReservationService) CancelByCustomer(ctx context.Context, id, rawPhone string) (*dto.Reservation, error) {
-	phone, err := shared.NewPhone(rawPhone, s.phoneHomeRegion)
+// CancelByCustomer answers "not found" for another guest's reservation, for an empty identity and for
+// one the guest can no longer cancel, so the agent learns nothing about ids that aren't the caller's.
+func (s *ReservationService) CancelByCustomer(ctx context.Context, id string, raw dto.CustomerIdentity) (*dto.Reservation, error) {
+	who, err := s.customerIdentity(raw.Phone, raw.Identity)
 	if err != nil {
-		return nil, &domainError.ValidationError{Field: "customer_phone", Reason: "must be a valid phone number"}
+		return nil, err
+	}
+	if who.Empty() {
+		return nil, domainError.ErrReservationNotFound
 	}
 	result, err := s.transition(ctx, id, func(a *reservation.Aggregate, now time.Time) error {
-		if a.ContactPhone() != phone.Value() || !a.CustomerMayCancel(now) {
+		if !a.BelongsTo(who) || !a.CustomerMayCancel(now) {
 			return domainError.ErrReservationNotFound
 		}
 		return a.Cancel(dto.CancelledByCustomer, now)
@@ -231,6 +245,26 @@ func (s *ReservationService) CancelByCustomer(ctx context.Context, id, rawPhone 
 		return nil, domainError.ErrReservationNotFound
 	}
 	return result, err
+}
+
+// customerIdentity normalizes the phone and checks the channel identity; blank values stay absent.
+func (s *ReservationService) customerIdentity(rawPhone string, rawIdentity *dto.ChannelIdentity) (dto.CustomerIdentity, error) {
+	var who dto.CustomerIdentity
+	if raw := strings.TrimSpace(rawPhone); raw != "" {
+		phone, err := shared.NewPhone(raw, s.phoneHomeRegion)
+		if err != nil {
+			return who, &domainError.ValidationError{Field: "customer_phone", Reason: "must be a valid phone number"}
+		}
+		who.Phone = phone.Value()
+	}
+	if rawIdentity != nil && (strings.TrimSpace(rawIdentity.Channel) != "" || strings.TrimSpace(rawIdentity.ID) != "") {
+		identity, err := shared.NewChannelIdentity(strings.TrimSpace(rawIdentity.Channel), strings.TrimSpace(rawIdentity.ID))
+		if err != nil {
+			return who, err
+		}
+		who.Identity = &identity
+	}
+	return who, nil
 }
 
 func (s *ReservationService) transition(ctx context.Context, id string, apply func(*reservation.Aggregate, time.Time) error) (*dto.Reservation, error) {
@@ -272,7 +306,7 @@ func (s *ReservationService) transition(ctx context.Context, id string, apply fu
 	return updated, nil
 }
 
-// List reads a local day (default today), or a phone's reservations from an optional time on.
+// List reads a local day (default today), or a phone's or channel identity's reservations from an optional time on.
 func (s *ReservationService) List(ctx context.Context, query dto.ReservationListQuery) (*dto.ReservationListResponse, error) {
 	filter, err := s.listFilter(ctx, query)
 	if err != nil {
@@ -318,6 +352,22 @@ func (s *ReservationService) listFilter(ctx context.Context, query dto.Reservati
 		if !hasDate {
 			return filter, nil
 		}
+	} else if channel, id := strings.TrimSpace(query.IdentityChannel), strings.TrimSpace(query.IdentityID); channel != "" || id != "" {
+		if channel == "" || id == "" {
+			return filter, &domainError.ValidationError{Field: "identity_channel", Reason: "identity_channel and identity_id go together"}
+		}
+		identity, err := shared.NewChannelIdentity(channel, id)
+		if err != nil {
+			var validation *domainError.ValidationError
+			if errors.As(err, &validation) {
+				return filter, &domainError.ValidationError{Field: strings.Replace(validation.Field, "customer_identity.", "identity_", 1), Reason: validation.Reason}
+			}
+			return filter, err
+		}
+		filter.Identity = &identity
+		if !hasDate {
+			return filter, nil
+		}
 	} else if filter.From != nil {
 		if hasDate {
 			return filter, &domainError.ValidationError{Field: "from", Reason: "cannot be combined with date"}
@@ -351,6 +401,13 @@ func (s *ReservationService) location(ctx context.Context) (*time.Location, erro
 		return nil, fmt.Errorf("%w: load organization timezone %q: %w", domainError.ErrReservationOperation, view.Timezone, err)
 	}
 	return loc, nil
+}
+
+func guestPhone(r *dto.Reservation) string {
+	if r.ContactPhone == nil {
+		return ""
+	}
+	return *r.ContactPhone
 }
 
 type noReservationNotifier struct{}

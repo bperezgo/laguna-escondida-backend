@@ -128,6 +128,65 @@ func (_c *MockContactRepository_FindByID_Call) RunAndReturn(run func(context.Con
 	return _c
 }
 
+// FindByIdentity provides a mock function with given fields: ctx, identity
+func (_m *MockContactRepository) FindByIdentity(ctx context.Context, identity dto.ChannelIdentity) (*dto.Contact, error) {
+	ret := _m.Called(ctx, identity)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindByIdentity")
+	}
+
+	var r0 *dto.Contact
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, dto.ChannelIdentity) (*dto.Contact, error)); ok {
+		return rf(ctx, identity)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, dto.ChannelIdentity) *dto.Contact); ok {
+		r0 = rf(ctx, identity)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.Contact)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, dto.ChannelIdentity) error); ok {
+		r1 = rf(ctx, identity)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockContactRepository_FindByIdentity_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindByIdentity'
+type MockContactRepository_FindByIdentity_Call struct {
+	*mock.Call
+}
+
+// FindByIdentity is a helper method to define mock.On call
+//   - ctx context.Context
+//   - identity dto.ChannelIdentity
+func (_e *MockContactRepository_Expecter) FindByIdentity(ctx interface{}, identity interface{}) *MockContactRepository_FindByIdentity_Call {
+	return &MockContactRepository_FindByIdentity_Call{Call: _e.mock.On("FindByIdentity", ctx, identity)}
+}
+
+func (_c *MockContactRepository_FindByIdentity_Call) Run(run func(ctx context.Context, identity dto.ChannelIdentity)) *MockContactRepository_FindByIdentity_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(dto.ChannelIdentity))
+	})
+	return _c
+}
+
+func (_c *MockContactRepository_FindByIdentity_Call) Return(_a0 *dto.Contact, _a1 error) *MockContactRepository_FindByIdentity_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockContactRepository_FindByIdentity_Call) RunAndReturn(run func(context.Context, dto.ChannelIdentity) (*dto.Contact, error)) *MockContactRepository_FindByIdentity_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // FindByPhone provides a mock function with given fields: ctx, phone
 func (_m *MockContactRepository) FindByPhone(ctx context.Context, phone string) (*dto.Contact, error) {
 	ret := _m.Called(ctx, phone)

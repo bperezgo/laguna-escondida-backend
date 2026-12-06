@@ -10,6 +10,7 @@ import (
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/domain/ports/mocks"
+	"laguna-escondida/backend/internal/domain/tenant"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -238,5 +239,170 @@ func TestContactService_Get_Errors(t *testing.T) {
 		f.reservations.EXPECT().List(mock.Anything, mock.Anything).Return(nil, errors.New("db down")).Once()
 		_, err := f.service.Get(crmContext(), "c1")
 		require.ErrorIs(t, err, domainError.ErrReservationOperation)
+	})
+}
+
+func waID(id string) *dto.ChannelIdentity {
+	return &dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: id}
+}
+
+func TestContactService_Touch(t *testing.T) {
+	const (
+		userID      = "CO.1708865504238704"
+		otherUserID = "CO.1869986527527817"
+	)
+	at := time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)
+
+	t.Run("identity_only_creates_without_phone", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(nil, domainError.ErrContactNotFound).Once()
+		f.contacts.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+
+		contact, err := f.service.Touch(crmContext(), dto.ContactTouch{Identity: waID(userID), Name: strPtr("Ana"), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "", contact.Phone)
+		assert.Equal(t, []dto.ChannelIdentity{*waID(userID)}, contact.Identities)
+		f.contacts.AssertNotCalled(t, "FindByPhone", mock.Anything, mock.Anything)
+	})
+
+	t.Run("same_identity_reuses_contact", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(&dto.Contact{ID: "c1", Identities: []dto.ChannelIdentity{*waID(userID)}}, nil).Once()
+		f.contacts.EXPECT().Update(mock.Anything, mock.MatchedBy(func(c *dto.Contact) bool { return c.ID == "c1" && len(c.Identities) == 1 })).Return(nil).Once()
+
+		contact, err := f.service.Touch(crmContext(), dto.ContactTouch{Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "c1", contact.ID)
+		f.contacts.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("neither_creates_new_each_time", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Twice()
+
+		laura, err := f.service.Touch(crmContext(), dto.ContactTouch{Name: strPtr("Laura"), At: at})
+		require.NoError(t, err)
+		pedro, err := f.service.Touch(crmContext(), dto.ContactTouch{Name: strPtr("Pedro"), At: at})
+		require.NoError(t, err)
+
+		assert.NotEqual(t, laura.ID, pedro.ID)
+		assert.Equal(t, "", laura.Phone)
+		assert.Empty(t, laura.Identities)
+		f.contacts.AssertNotCalled(t, "FindByPhone", mock.Anything, mock.Anything)
+		f.contacts.AssertNotCalled(t, "FindByIdentity", mock.Anything, mock.Anything)
+	})
+
+	t.Run("phone_then_identity_attaches_identity", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(&dto.Contact{ID: "c1", Phone: crmPhone}, nil).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(nil, domainError.ErrContactNotFound).Once()
+		var updated *dto.Contact
+		f.contacts.EXPECT().Update(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, c *dto.Contact) error {
+			updated = c
+			return nil
+		}).Once()
+
+		_, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "c1", updated.ID)
+		assert.Equal(t, []dto.ChannelIdentity{*waID(userID)}, updated.Identities)
+	})
+
+	t.Run("identity_then_phone_attaches_phone", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(nil, domainError.ErrContactNotFound).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(&dto.Contact{ID: "c1", Identities: []dto.ChannelIdentity{*waID(userID)}}, nil).Once()
+		var updated *dto.Contact
+		f.contacts.EXPECT().Update(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, c *dto.Contact) error {
+			updated = c
+			return nil
+		}).Once()
+
+		_, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "c1", updated.ID)
+		assert.Equal(t, crmPhone, updated.Phone)
+		f.contacts.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("identity_held_by_other_not_attached", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(&dto.Contact{ID: "by-phone", Phone: crmPhone}, nil).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(&dto.Contact{ID: "by-identity"}, nil).Once()
+		var updated *dto.Contact
+		f.contacts.EXPECT().Update(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, c *dto.Contact) error {
+			updated = c
+			return nil
+		}).Once()
+
+		contact, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "by-phone", contact.ID)
+		assert.Empty(t, updated.Identities, "the id belongs to another contact")
+	})
+
+	t.Run("contact_with_that_channel_keeps_its_id", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(&dto.Contact{ID: "c1", Phone: crmPhone, Identities: []dto.ChannelIdentity{*waID(otherUserID)}}, nil).Once()
+		f.contacts.EXPECT().Update(mock.Anything, mock.MatchedBy(func(c *dto.Contact) bool {
+			return len(c.Identities) == 1 && c.Identities[0].ID == otherUserID
+		})).Return(nil).Once()
+
+		_, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		f.contacts.AssertNotCalled(t, "FindByIdentity", mock.Anything, mock.Anything)
+	})
+
+	t.Run("other_channel_identity_is_added", func(t *testing.T) {
+		f := newContactFixture(t)
+		instagram := dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "17841400000000000"}
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(&dto.Contact{ID: "c1", Phone: crmPhone, Identities: []dto.ChannelIdentity{*waID(userID)}}, nil).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, instagram).Return(nil, domainError.ErrContactNotFound).Once()
+		f.contacts.EXPECT().Update(mock.Anything, mock.MatchedBy(func(c *dto.Contact) bool { return len(c.Identities) == 2 })).Return(nil).Once()
+
+		_, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: &instagram, At: at})
+
+		require.NoError(t, err)
+	})
+
+	t.Run("concurrent_identity_create_one_contact", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(nil, domainError.ErrContactNotFound).Once()
+		f.contacts.EXPECT().Create(mock.Anything, mock.Anything).Return(domainError.ErrContactAlreadyExists).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(&dto.Contact{ID: "winner", Identities: []dto.ChannelIdentity{*waID(userID)}}, nil).Once()
+		f.contacts.EXPECT().Update(mock.Anything, mock.MatchedBy(func(c *dto.Contact) bool { return c.ID == "winner" })).Return(nil).Once()
+
+		contact, err := f.service.Touch(crmContext(), dto.ContactTouch{Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, "winner", contact.ID)
+	})
+
+	t.Run("other_org_identity_separate", func(t *testing.T) {
+		f := newContactFixture(t)
+		otherOrg := tenant.WithOrg(context.Background(), "00000000-0000-4000-8000-0000000000bb")
+		f.contacts.EXPECT().FindByIdentity(otherOrg, *waID(userID)).Return(nil, domainError.ErrContactNotFound).Once()
+		f.contacts.EXPECT().Create(otherOrg, mock.Anything).Return(nil).Once()
+
+		contact, err := f.service.Touch(otherOrg, dto.ContactTouch{Identity: waID(userID), At: at})
+
+		require.NoError(t, err)
+		assert.Equal(t, []dto.ChannelIdentity{*waID(userID)}, contact.Identities)
+	})
+
+	t.Run("identity_lookup_error", func(t *testing.T) {
+		f := newContactFixture(t)
+		f.contacts.EXPECT().FindByPhone(mock.Anything, crmPhone).Return(&dto.Contact{ID: "c1", Phone: crmPhone}, nil).Once()
+		f.contacts.EXPECT().FindByIdentity(mock.Anything, *waID(userID)).Return(nil, errors.New("db down")).Once()
+
+		_, err := f.service.Touch(crmContext(), dto.ContactTouch{Phone: crmPhone, Identity: waID(userID), At: at})
+
+		require.ErrorContains(t, err, "db down")
 	})
 }

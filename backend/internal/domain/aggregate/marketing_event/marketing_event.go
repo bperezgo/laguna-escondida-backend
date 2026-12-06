@@ -217,7 +217,7 @@ func newNotification[T reservationData | attendanceData](eventType dto.Marketing
 		ChannelID:      *r.Origin.ChannelID,
 		ConversationID: r.Origin.ConversationID,
 		ContactID:      r.Origin.MarketingContactID,
-		CustomerPhone:  phoneDigits(r.ContactPhone),
+		CustomerPhone:  guestPhoneDigits(r.ContactPhone),
 		Data:           rawData,
 	}
 	return newEvent(eventID, eventType, dto.MarketingEventsPathNotifications, body, occurredAt)
@@ -247,6 +247,14 @@ func formatTime(t time.Time, loc *time.Location) string {
 // phoneDigits is E.164 without "+", the form marketing-app keys conversations by.
 func phoneDigits(phone string) string {
 	return strings.TrimPrefix(phone, "+")
+}
+
+// guestPhoneDigits is "" for a guest without a phone; the envelope then relies on contact_id.
+func guestPhoneDigits(phone *string) string {
+	if phone == nil {
+		return ""
+	}
+	return phoneDigits(*phone)
 }
 
 // ReservationEventType is the event a reservation's new status produces, if any.

@@ -79,7 +79,7 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 | -------------------- | ------- | ------------------------------------------------------------------------ |
 | id                   | string  | UUID v7                                                                  |
 | contact_id           | string  | The guest's contact                                                      |
-| contact_phone        | string  | The guest's phone, E.164                                                 |
+| contact_phone        | string  | The guest's phone, E.164, or `null` for a guest without one              |
 | name                 | string  | The name the table is booked under                                       |
 | party_size           | integer | 1–50                                                                     |
 | starts_at            | string  | RFC 3339                                                                 |
@@ -122,10 +122,12 @@ GET /api/reservations
 
 | Param  | Type   | Required | Description                                                                 |
 | ------ | ------ | -------- | --------------------------------------------------------------------------- |
-| date   | string | No       | `YYYY-MM-DD` in the organization's timezone. Default: today, unless `phone` or `from` is given |
+| date   | string | No       | `YYYY-MM-DD` in the organization's timezone. Default: today, unless `phone`, `identity_channel`/`identity_id` or `from` is given |
 | status | string | No       | One status, or several comma-separated: `requested,confirmed`              |
 | phone  | string | No       | Only this guest's reservations (national or `+international`)              |
-| from   | string | No       | Only those starting at or after this RFC 3339 time. Without `phone`, every day from then on; it cannot be combined with `date` |
+| identity_channel | string | No | `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`; goes with `identity_id` |
+| identity_id | string | No     | Only the reservations of the guest with this user id on that channel, e.g. `CO.1708865504238704`. Ignored when `phone` is given |
+| from   | string | No       | Only those starting at or after this RFC 3339 time. Without `phone` or an identity, every day from then on; it cannot be combined with `date` |
 
 Ordered by `starts_at`, oldest first, in every status unless filtered. Times in responses are UTC.
 
@@ -176,7 +178,7 @@ To find every request still waiting for staff, whatever its day, ask for `status
 
 | Status | Code               | When                                          |
 | ------ | ------------------ | --------------------------------------------- |
-| 400    | `VALIDATION_ERROR` | `date`, `status`, `phone` or `from` is invalid, or `from` comes with `date` and no `phone`; `field` names it |
+| 400    | `VALIDATION_ERROR` | `date`, `status`, `phone`, `identity_channel`, `identity_id` or `from` is invalid, one of `identity_channel` and `identity_id` comes without the other, or `from` comes with `date` and no `phone`; `field` names it |
 | 403    | —                  | Missing `reservations:read`                   |
 
 ---
@@ -209,7 +211,8 @@ A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` o
 
 | Field          | Type    | Required | Description                                                 |
 | -------------- | ------- | -------- | ----------------------------------------------------------- |
-| customer_phone | string  | Yes      | National (read in the home region) or `+international`      |
+| customer_phone | string  | No       | National (read in the home region) or `+international`. Omit or leave empty when the guest gave no number |
+| customer_identity | object | No     | The guest's user id on a messaging channel: `{"channel": "whatsapp", "id": "CO.1708865504238704"}`. See [Channel identities](#channel-identities) |
 | name           | string  | Yes      | 1–100 characters after trimming                             |
 | party_size     | integer | Yes      | 1–50                                                        |
 | starts_at      | string  | Yes      | RFC 3339 with offset; in the future, at most 60 days ahead  |
@@ -282,11 +285,50 @@ A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` o
 
 The same request for 10 people is stored `"status": "requested"` with `"pending_reason": "party_size"`.
 
+### Guests without a phone
+
+A staff reservation (`phone`, `walk_in`, `staff`) may omit `customer_phone`; each such guest gets a new contact, so two phoneless guests are never merged, and the reservation reads `"contact_phone": null`. A `whatsapp` reservation needs `customer_phone` or a `whatsapp` `customer_identity`: one contact is kept per phone and one per channel and user id, and a later reservation that brings both fills in whichever the contact was missing. Identities are never returned with a reservation.
+
+### Channel identities
+
+A contact holds at most one user id per channel, and an id is only ever matched together with its channel.
+
+| channel | id format | Example |
+| ------- | --------- | ------- |
+| `whatsapp` | `^[A-Z]{2}\.[A-Za-z0-9.]{1,137}$` (business-scoped user id) | `CO.1708865504238704` |
+| `instagram` | `^[0-9]{1,32}$` | `17841400000000000` |
+| `messenger` | `^[0-9]{1,32}$` | `6123456789012345` |
+| `tiktok` | `^[A-Za-z0-9._:-]{1,140}$` | |
+| `web` | `^[A-Za-z0-9._:-]{1,140}$` (the chat widget's session id) | |
+
+Until reservations record the channel apart from their source, a `whatsapp` reservation only takes a `whatsapp` identity; any other answers `400` naming `customer_identity.channel`.
+
+```bash
+curl -X POST "$BASE_URL/reservations" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Laura","party_size":2,"starts_at":"2026-12-07T20:00:00-05:00","source":"staff"}'
+```
+
+```json
+{
+  "id": "019af1a2-3b4c-7d5e-8f60-718293a4b5c6",
+  "contact_id": "019af1a2-3b4b-7c2d-9e1f-a0b1c2d3e4f5",
+  "contact_phone": null,
+  "name": "Laura",
+  "party_size": 2,
+  "starts_at": "2026-12-08T01:00:00Z",
+  "source": "staff",
+  "status": "confirmed",
+  "origin": {},
+  "created_at": "2026-12-06T18:00:00Z",
+  "updated_at": "2026-12-06T18:00:00Z"
+}
+```
+
 ### Errors
 
 | Status | Code               | When                                                         |
 | ------ | ------------------ | ------------------------------------------------------------ |
-| 400    | `VALIDATION_ERROR` | A field is invalid; `field` names it (e.g. `party_size`, `starts_at`, `origin.channel_id`) |
+| 400    | `VALIDATION_ERROR` | A field is invalid; `field` names it (e.g. `party_size`, `starts_at`, `origin.channel_id`, `customer_identity.channel`, `customer_identity.id`). A `whatsapp` reservation with neither `customer_phone` nor `customer_identity` names `customer_phone` |
 | 403    | —                  | `whatsapp` without `reservations:create`, or another source without `reservations:manage` |
 
 ```json
@@ -331,11 +373,11 @@ Each returns the updated [reservation](#the-reservation-object).
 | --------- | -------------------------------------- | -------------------------------------- |
 | confirm   | `requested`                            | none                                   |
 | decline   | `requested`                            | `{"reason": "Fully booked"}` (optional, ≤255) |
-| cancel    | `requested`, `confirmed`               | none as staff; `{"customer_phone": "..."}` for the guest |
+| cancel    | `requested`, `confirmed`               | none as staff; `{"customer_phone": "..."}` or `{"customer_identity": {"channel": "...", "id": "..."}}` for the guest |
 | visited   | `requested`, `confirmed`, `no_show`, from 60 minutes before `starts_at` | none |
 | no-show   | `confirmed`, `visited`; `requested` once `starts_at` has come | none |
 
-**Cancel** with `reservations:manage` cancels as staff (`cancelled_by: "staff"`). Without it, the body's `customer_phone` must own the reservation, which must be `requested` or `confirmed` and not started; anything else answers `404 RESERVATION_NOT_FOUND`, the same as an unknown id, and changes nothing.
+**Cancel** with `reservations:manage` cancels as staff (`cancelled_by: "staff"`). Without it, the body's `customer_phone`, or else its `customer_identity` (channel and id together), must own the reservation (an empty value never matches, so a phoneless staff reservation cannot be cancelled this way), which must be `requested` or `confirmed` and not started; anything else answers `404 RESERVATION_NOT_FOUND`, the same as an unknown id, and changes nothing.
 
 A WhatsApp reservation's confirm, decline and cancel each send an event to marketing-app, which messages the guest (see [marketing events](marketing-events.md)). A change made once `starts_at` has come sends nothing: the guest is not told about a booking already over. Visited and no-show send `reservation.visited` and `reservation.no_show` whenever they are marked.
 
@@ -368,7 +410,7 @@ A WhatsApp reservation's confirm, decline and cancel each send an event to marke
 
 | Status | Code                             | When                                                      |
 | ------ | -------------------------------- | --------------------------------------------------------- |
-| 400    | `VALIDATION_ERROR`               | `reason` too long; guest cancel without `customer_phone`  |
+| 400    | `VALIDATION_ERROR`               | `reason` too long; guest cancel without `customer_phone` or `customer_identity`  |
 | 403    | —                                | Missing the permission                                    |
 | 404    | `RESERVATION_NOT_FOUND`          | Unknown id, or not the guest's to cancel                  |
 | 409    | `INVALID_RESERVATION_TRANSITION` | Not allowed from the current status                       |

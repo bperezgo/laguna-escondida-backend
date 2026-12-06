@@ -59,7 +59,7 @@ export default function CreateReservationModal({ open, onClose, day, today, onCr
     setSaving(true);
     try {
       const created = await reservationsApi.create({
-        customer_phone: phone.trim(),
+        customer_phone: phone.trim() || undefined,
         name: name.trim(),
         party_size: Number(partySize),
         starts_at: startsAt,
@@ -111,10 +111,10 @@ export default function CreateReservationModal({ open, onClose, day, today, onCr
           autoFocus
         />
         <Input
-          label="Teléfono"
+          label="Teléfono (opcional)"
           type="tel"
-          required
           placeholder="300 555 1234"
+          helper="Déjalo vacío si el cliente no dio número."
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           error={fieldError.customer_phone}

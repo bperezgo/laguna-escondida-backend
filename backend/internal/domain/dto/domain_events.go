@@ -49,7 +49,7 @@ type OrderPaid struct {
 type ReservationRequested struct {
 	DomainEventMeta
 	GuestName     string                    `json:"guest_name"`
-	GuestPhone    string                    `json:"guest_phone"`
+	GuestPhone    string                    `json:"guest_phone,omitempty"`
 	PartySize     int                       `json:"party_size"`
 	StartsAt      time.Time                 `json:"starts_at"`
 	Source        ReservationSource         `json:"source"`
@@ -66,7 +66,7 @@ const (
 type ReservationConfirmed struct {
 	DomainEventMeta
 	GuestName     string                    `json:"guest_name"`
-	GuestPhone    string                    `json:"guest_phone"`
+	GuestPhone    string                    `json:"guest_phone,omitempty"`
 	PartySize     int                       `json:"party_size"`
 	StartsAt      time.Time                 `json:"starts_at"`
 	Source        ReservationSource         `json:"source"`

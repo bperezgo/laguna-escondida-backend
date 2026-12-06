@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -468,4 +470,52 @@ func TestMarketingEventService_RecordDelivery_RefusesIncompleteProgress(t *testi
 			require.ErrorIs(t, err, domainError.ErrMarketingEventRecordError)
 		})
 	}
+}
+
+func TestReservationEvent_NoPhoneWithContactID(t *testing.T) {
+	r := fixtureReservation(t, dto.ReservationStatusConfirmed)
+	r.ContactPhone, r.ContactIdentities = nil, []dto.ChannelIdentity{{Channel: dto.ChannelWhatsApp, ID: "CO.1708865504238704"}}
+	r.Origin.MarketingContactID = strPtr(marketingContactID)
+	outbox := &txOutbox{}
+
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordReservation(ctx, r, crmAt(t, 8, 15, 0))
+	}, newRecordingEvents(t, outbox))
+
+	require.Len(t, events, 1)
+	requireFixture(t, "reservation_confirmed_no_phone.json", events[0])
+	assert.NotContains(t, string(events[0].Body), "CO.1708865504238704")
+}
+
+func TestReservationEvent_NeitherSkippedAndLogged(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	logs := &bytes.Buffer{}
+	f := newReservationFixture(t, now)
+	f.service.events = NewMarketingEventService(f.outbox, crmOrganizations(t), staticSecrets{crmOrgID: crmSecret}, true,
+		WithMarketingEventLogger(slog.New(slog.NewTextHandler(logs, nil))))
+	stored := storedReservation(dto.ReservationStatusRequested, now.Add(24*time.Hour))
+	stored.ContactPhone = nil
+	f.holds(stored)
+
+	result, err := f.service.Confirm(crmContext(), "r1")
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationStatusConfirmed, result.Status)
+	assert.Empty(t, f.outbox.events(), "no event without a phone or contact id")
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "skipped a reservation event: the guest has neither phone nor contact id")
+	assert.Contains(t, logs.String(), "reservation_id=r1")
+	assert.Contains(t, logs.String(), "type=reservation.confirmed")
+}
+
+func TestReservationEvent_AttendanceNeitherSkipped(t *testing.T) {
+	r := fixtureReservation(t, dto.ReservationStatusVisited)
+	r.ContactPhone = nil
+	outbox := &txOutbox{}
+
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordReservationAttendance(ctx, r, dto.ReservationStatusConfirmed, crmAt(t, 9, 20, 30))
+	}, newRecordingEvents(t, outbox))
+
+	assert.Empty(t, events)
 }

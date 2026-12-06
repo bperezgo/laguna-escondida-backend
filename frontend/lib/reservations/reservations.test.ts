@@ -8,6 +8,7 @@ import {
   applyActiveChange,
   applyPendingChange,
   businessDayOf,
+  contactLinks,
   isDay,
   isOverdue,
   matchesFilter,
@@ -203,4 +204,17 @@ test("the offset is the one in force at the booked time, not at midnight", () =>
   // Madrid moves to summer time at 02:00 on 29 March 2026.
   assert.equal(startsAtInZone("2026-03-29", "01:00", "Europe/Madrid"), "2026-03-29T01:00:00+01:00");
   assert.equal(startsAtInZone("2026-03-29", "20:00", "Europe/Madrid"), "2026-03-29T20:00:00+02:00");
+});
+
+test("whatsappLink has no link for a guest without a phone", () => {
+  assert.equal(whatsappLink(null), null);
+});
+
+test("a guest without a phone has no call or WhatsApp link", () => {
+  assert.equal(contactLinks(reservation({ contact_phone: null })), null);
+  assert.deepEqual(contactLinks(reservation({})), {
+    phone: "+573005551234",
+    tel: "tel:+573005551234",
+    whatsapp: "https://wa.me/573005551234",
+  });
 });

@@ -48,7 +48,7 @@ func (reservationModel) TableName() string {
 // reservationRow is a reservation as read: with its contact's phone.
 type reservationRow struct {
 	Reservation  reservationModel `gorm:"embedded"`
-	ContactPhone string           `gorm:"column:contact_phone"`
+	ContactPhone *string          `gorm:"column:contact_phone"`
 }
 
 const reservationColumns = `reservations.*, contacts.phone AS contact_phone`
@@ -133,6 +133,11 @@ func (r *ReservationRepository) List(ctx context.Context, filter dto.Reservation
 		if filter.Phone != "" {
 			q = q.Where("contacts.phone = ?", filter.Phone)
 		}
+		if filter.Identity != nil {
+			q = q.Where(`EXISTS (SELECT 1 FROM contact_identities ci WHERE ci.contact_id = reservations.contact_id
+				AND ci.organization_id = reservations.organization_id AND ci.channel = ? AND ci.external_id = ?)`,
+				filter.Identity.Channel, filter.Identity.ID)
+		}
 		if filter.ContactID != "" {
 			q = q.Where("reservations.contact_id = ?", filter.ContactID)
 		}
@@ -180,7 +185,38 @@ func (r *ReservationRepository) find(ctx context.Context, narrow func(*gorm.DB) 
 	for i := range rows {
 		reservations[i] = rows[i].toDTO()
 	}
+	if err := r.loadContactIdentities(ctx, reservations); err != nil {
+		return nil, err
+	}
 	return reservations, nil
+}
+
+func (r *ReservationRepository) loadContactIdentities(ctx context.Context, reservations []*dto.Reservation) error {
+	if len(reservations) == 0 {
+		return nil
+	}
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return err
+	}
+	byContact := make(map[string][]*dto.Reservation)
+	for _, res := range reservations {
+		byContact[res.ContactID] = append(byContact[res.ContactID], res)
+	}
+	contactIDs := make([]string, 0, len(byContact))
+	for id := range byContact {
+		contactIDs = append(contactIDs, id)
+	}
+	var rows []contactIdentityModel
+	if err := db.Where("contact_id IN ?", contactIDs).Order("created_at, channel").Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		for _, res := range byContact[row.ContactID] {
+			res.ContactIdentities = append(res.ContactIdentities, dto.ChannelIdentity{Channel: row.Channel, ID: row.ExternalID})
+		}
+	}
+	return nil
 }
 
 func (row *reservationRow) toDTO() *dto.Reservation {
