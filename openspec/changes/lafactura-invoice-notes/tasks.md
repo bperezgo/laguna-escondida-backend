@@ -31,7 +31,7 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 2. Schema, e-invoicing settings and note repository
 
-- [ ] 2.1 Write `backend/internal/platform/postgres/repository/invoice_note_repository_integration_test.go`, with testcontainers as in `bill_sync_applier_integration_test.go`. Run it with `DB_HOST=` empty. Tests:
+- [x] 2.1 Write `backend/internal/platform/postgres/repository/invoice_note_repository_integration_test.go`, with testcontainers as in `bill_sync_applier_integration_test.go`. Run it with `DB_HOST=` empty. Tests:
   - `TestInvoiceNoteRepository_CreateLocked_StoresIssuedNote`: the row has `tascode`, `document_number` and `cude`, and `status` is `pending`.
   - `TestInvoiceNoteRepository_CreateLocked_IssueErrorStoresNothing`.
   - `TestInvoiceNoteRepository_CreateLocked_GuardErrorStoresNothing`.
@@ -43,16 +43,16 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
   - `TestPendingInvoiceRepository_FindSubmittedPayloadByBillID`: covers submitted → payload, none → `nil, nil`, and another org → `nil, nil`.
 
   Verify: `go test ./internal/platform/postgres/repository -run 'TestInvoiceNoteRepository|TestPendingInvoiceRepository_FindSubmittedPayloadByBillID'` fails to compile, citing the missing repository.
-- [ ] 2.2 Create the migrations `backend/internal/platform/postgres/migrations/cloud/000103_create_invoice_notes.up.sql` and `.down.sql`, exactly as in Implementation Map §2. Verify: `make test` passes `TestEdgeCloudSharedSchemaParity`, and the migration applies in the 2.1 test container.
-- [ ] 2.3 Add `CreditNotePrefix`, `DebitNotePrefix` and `DebitNoteRangeKey` to:
+- [x] 2.2 Create the migrations `backend/internal/platform/postgres/migrations/cloud/000103_create_invoice_notes.up.sql` and `.down.sql`, exactly as in Implementation Map §2. Verify: `make test` passes `TestEdgeCloudSharedSchemaParity`, and the migration applies in the 2.1 test container.
+- [x] 2.3 Add `CreditNotePrefix`, `DebitNotePrefix` and `DebitNoteRangeKey` to:
   - `backend/internal/domain/dto/einvoicing_settings.go`
   - `backend/internal/domain/dto/organization.go` (`SetEInvoicingRequest`)
   - `backend/internal/platform/postgres/repository/einvoicing_settings_repository.go` (model, `Upsert`, mapping)
   - `backend/internal/domain/service/organization_service.go` (`SetEInvoicing`, `validateEInvoicingPrefixes`: the new prefixes follow the existing prefix rule when non-empty; the range key is at most 64 characters)
 
   Verify: `go test ./internal/domain/service -run TestOrganizationService_SetEInvoicing` passes, with new cases for the note prefixes saved and an over-long range key refused.
-- [ ] 2.4 Create `backend/internal/domain/ports/invoice_note_repository.go` (Implementation Map §2 signatures) and the remaining DTOs in `backend/internal/domain/dto/invoice_note.go`: `InvoiceNote`, `CreateInvoiceNoteRequest`, `VoidInvoiceRequest`, `InvoiceNoteLedger`, `InvoiceForNotes`, `InvoiceLineForNotes`, `InvoiceNoteFilter`, `InvoiceNoteListResponse`. Add `FindSubmittedPayloadByBillID` to `backend/internal/domain/ports/pending_invoice_repository.go`, then run `make generate-mocks`. Verify: `go build ./...` passes.
-- [ ] 2.5 Implement `backend/internal/platform/postgres/repository/invoice_note_repository.go`, following D4 and D12 (ledger definitions):
+- [x] 2.4 Create `backend/internal/domain/ports/invoice_note_repository.go` (Implementation Map §2 signatures) and the remaining DTOs in `backend/internal/domain/dto/invoice_note.go`: `InvoiceNote`, `CreateInvoiceNoteRequest`, `VoidInvoiceRequest`, `InvoiceNoteLedger`, `InvoiceForNotes`, `InvoiceLineForNotes`, `InvoiceNoteFilter`, `InvoiceNoteListResponse`. Add `FindSubmittedPayloadByBillID` to `backend/internal/domain/ports/pending_invoice_repository.go`, then run `make generate-mocks`. Verify: `go build ./...` passes.
+- [x] 2.5 Implement `backend/internal/platform/postgres/repository/invoice_note_repository.go`, following D4 and D12 (ledger definitions):
   - `TenantTx`;
   - a `clause.Locking{Strength: "UPDATE"}` select on `bills`, tenant-scoped;
   - `postgres.TenantOwned` on the model.

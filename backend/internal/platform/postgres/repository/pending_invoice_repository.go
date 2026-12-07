@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -136,6 +137,26 @@ func (r *PendingInvoiceRepository) UpdateRequestPayload(ctx context.Context, id 
 }
 
 // MarkSubmitted flips a row to submitted after the provider accepts it.
+// FindSubmittedPayloadByBillID returns the payload that was actually sent for the bill, or nil, nil
+// when the bill never went through the queue (older invoices) or was not submitted yet.
+func (r *PendingInvoiceRepository) FindSubmittedPayloadByBillID(ctx context.Context, billID string) (json.RawMessage, error) {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	var model pendingInvoiceModel
+	err = db.Where("bill_id = ? AND status = ? AND request_payload IS NOT NULL", billID, string(dto.PendingInvoiceStatusSubmitted)).
+		Order("created_at DESC").
+		Take(&model).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find submitted payload: %w", err)
+	}
+	return json.RawMessage(*model.RequestPayload), nil
+}
+
 func (r *PendingInvoiceRepository) MarkSubmitted(ctx context.Context, id string) error {
 	db, err := postgres.TenantDB(ctx, r.db)
 	if err != nil {

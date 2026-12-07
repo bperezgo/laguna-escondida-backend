@@ -122,6 +122,65 @@ func (_c *MockPendingInvoiceRepository_Create_Call) RunAndReturn(run func(contex
 	return _c
 }
 
+// FindSubmittedPayloadByBillID provides a mock function with given fields: ctx, billID
+func (_m *MockPendingInvoiceRepository) FindSubmittedPayloadByBillID(ctx context.Context, billID string) (json.RawMessage, error) {
+	ret := _m.Called(ctx, billID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindSubmittedPayloadByBillID")
+	}
+
+	var r0 json.RawMessage
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (json.RawMessage, error)); ok {
+		return rf(ctx, billID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) json.RawMessage); ok {
+		r0 = rf(ctx, billID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(json.RawMessage)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, billID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindSubmittedPayloadByBillID'
+type MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call struct {
+	*mock.Call
+}
+
+// FindSubmittedPayloadByBillID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - billID string
+func (_e *MockPendingInvoiceRepository_Expecter) FindSubmittedPayloadByBillID(ctx interface{}, billID interface{}) *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call {
+	return &MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call{Call: _e.mock.On("FindSubmittedPayloadByBillID", ctx, billID)}
+}
+
+func (_c *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call) Run(run func(ctx context.Context, billID string)) *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call) Return(_a0 json.RawMessage, _a1 error) *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call) RunAndReturn(run func(context.Context, string) (json.RawMessage, error)) *MockPendingInvoiceRepository_FindSubmittedPayloadByBillID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListDue provides a mock function with given fields: ctx, limit
 func (_m *MockPendingInvoiceRepository) ListDue(ctx context.Context, limit int) ([]*dto.PendingInvoice, error) {
 	ret := _m.Called(ctx, limit)

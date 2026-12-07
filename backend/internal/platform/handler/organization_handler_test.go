@@ -136,7 +136,7 @@ func TestOrganizationHandler_Get_Returns200(t *testing.T) {
 	rec := serveOrganization(router, http.MethodGet, "/api/platform/organizations/"+testOrganizationID, "")
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"invoice_prefix":"RX","support_document_prefix":"DSX"}`, string(decodeBody(t, rec)["einvoicing"]))
+	assert.JSONEq(t, `{"invoice_prefix":"RX","support_document_prefix":"DSX","credit_note_prefix":"","debit_note_prefix":"","debit_note_range_key":""}`, string(decodeBody(t, rec)["einvoicing"]))
 }
 
 func TestOrganizationHandler_Get_UnknownReturns404(t *testing.T) {
@@ -195,7 +195,7 @@ func TestOrganizationHandler_SetEInvoicing_Returns200(t *testing.T) {
 		`{"invoice_prefix":"RX","support_document_prefix":"DSX"}`)
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"invoice_prefix":"RX","support_document_prefix":"DSX"}`, rec.Body.String())
+	assert.JSONEq(t, `{"invoice_prefix":"RX","support_document_prefix":"DSX","credit_note_prefix":"","debit_note_prefix":"","debit_note_range_key":""}`, rec.Body.String())
 }
 
 func TestOrganizationHandler_SetEInvoicing_EqualPrefixesReturns400(t *testing.T) {
