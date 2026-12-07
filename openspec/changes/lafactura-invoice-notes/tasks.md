@@ -61,7 +61,7 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 3. Invoice note service
 
-- [ ] 3.1 Write `backend/internal/domain/service/invoice_note_service_test.go` with the mockery mocks. Context: `tenant.WithOrg`. Tests:
+- [x] 3.1 Write `backend/internal/domain/service/invoice_note_service_test.go` with the mockery mocks. Context: `tenant.WithOrg`. Tests:
   - **Issuing:**
     - `TestCreateNote_CreditOnAcceptedInvoice`: `Get` returns `Process` 2; the provider receives the bill's `tascode`, the prefix and the id; `created` is true.
     - `TestCreateNote_InvoiceNotAccepted`: `Process` 1 returns `ErrInvoiceNotAccepted`, with no `CreateCreditNote` call.
@@ -99,10 +99,10 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
     - `TestUpdatePendingStatuses_OneErrorDoesNotStopOthers`.
 
   Verify: `go test ./internal/domain/service -run 'TestCreateNote|TestVoidInvoice|TestInvoiceForNotes|TestUpdatePendingStatuses'` fails to compile, citing the missing `InvoiceNoteService`.
-- [ ] 3.2 Implement `InvoiceForNotes` and the line building in `backend/internal/domain/service/invoice_note_service.go` (D2, D3), using `bill.SplitLine` and `utils.NumberToWords`. Verify: the `TestInvoiceForNotes_*` tests and `TestCreateNote_CreditFromInvoiceLines`, `TestCreateNote_FullLineCopiesInvoiceAmounts` and `TestCreateNote_FreeFormDebitLineICO` pass.
-- [ ] 3.3 Implement `CreateNote` and `VoidInvoice` (D1, D4–D7, D11) in the same file, running the steps of D16 in order. Verify: all the `TestCreateNote_*` and `TestVoidInvoice_*` tests pass.
-- [ ] 3.4 Implement `ListNotes` and `UpdatePendingStatuses` (D9, limit 50) in `backend/internal/domain/service/invoice_note_service.go`. Verify: the `TestUpdatePendingStatuses_*` tests and `go test ./internal/domain/service` pass.
-- [ ] 3.5 Run `make lint` and `make test`. Verify: both exit 0.
+- [x] 3.2 Implement `InvoiceForNotes` and the line building in `backend/internal/domain/service/invoice_note_service.go` (D2, D3), using `bill.SplitLine` and `utils.NumberToWords`. Verify: the `TestInvoiceForNotes_*` tests and `TestCreateNote_CreditFromInvoiceLines`, `TestCreateNote_FullLineCopiesInvoiceAmounts` and `TestCreateNote_FreeFormDebitLineICO` pass.
+- [x] 3.3 Implement `CreateNote` and `VoidInvoice` (D1, D4–D7, D11) in the same file, running the steps of D16 in order. Verify: all the `TestCreateNote_*` and `TestVoidInvoice_*` tests pass.
+- [x] 3.4 Implement `ListNotes` and `UpdatePendingStatuses` (D9, limit 50) in `backend/internal/domain/service/invoice_note_service.go`. Verify: the `TestUpdatePendingStatuses_*` tests and `go test ./internal/domain/service` pass.
+- [x] 3.5 Run `make lint` and `make test`. Verify: both exit 0.
 
 ## 4. HTTP, permissions, plan gate, wiring, cron and API docs
 
