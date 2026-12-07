@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -174,13 +175,18 @@ func (s *InvoiceNoteService) copyToStorage(ctx context.Context, sourceURL, key, 
 	return key, nil
 }
 
-func downloadNoteDocument(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func downloadNoteDocument(ctx context.Context, sourceURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("create download request: %w", err)
+		return nil, errors.New("create download request: invalid document URL")
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		// The provider's document links can carry a signed token, and a url.Error repeats the whole URL.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return nil, fmt.Errorf("download note document: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -407,6 +413,10 @@ func validateNoteLine(line *dto.InvoiceNoteLine, kind dto.InvoiceNoteKind) error
 		return domainError.ErrInvalidLine
 	}
 	price := line.UnitPriceWithTaxes
+	// A value like 1e99999999 parses fast but makes every comparison allocate a huge integer.
+	if !plainDecimal(price) || !plainDecimal(line.VATRate) || !plainDecimal(line.ICORate) {
+		return domainError.ErrInvalidLine
+	}
 	if !price.IsPositive() || price.GreaterThan(maxNoteUnitPrice) || !price.Equal(price.Round(2)) {
 		return domainError.ErrInvalidLine
 	}
@@ -414,6 +424,10 @@ func validateNoteLine(line *dto.InvoiceNoteLine, kind dto.InvoiceNoteKind) error
 		return domainError.ErrInvalidLine
 	}
 	return nil
+}
+
+func plainDecimal(d decimal.Decimal) bool {
+	return d.Exponent() >= -8 && d.Exponent() <= 0
 }
 
 func containsRate(allowed []decimal.Decimal, rate decimal.Decimal) bool {

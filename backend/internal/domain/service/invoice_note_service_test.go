@@ -360,6 +360,8 @@ func TestCreateNote_InvalidLine(t *testing.T) {
 		req  dto.CreateInvoiceNoteRequest
 	}{
 		{"debit with source_line", debitRequest(with(func(l *dto.InvoiceNoteLine) { l.SourceLine = intPtr(0) }))},
+		{"price with a huge exponent", creditRequest(with(func(l *dto.InvoiceNoteLine) { l.UnitPriceWithTaxes = dec("1e99999999") }))},
+		{"rate with a huge exponent", creditRequest(with(func(l *dto.InvoiceNoteLine) { l.VATRate = dec("1e99999999") }))},
 		{"vat 0.10", creditRequest(with(func(l *dto.InvoiceNoteLine) { l.VATRate = dec("0.10") }))},
 		{"ico 0.19", creditRequest(with(func(l *dto.InvoiceNoteLine) { l.ICORate = dec("0.19") }))},
 		{"quantity 0", creditRequest(with(func(l *dto.InvoiceNoteLine) { l.Quantity = 0 }))},

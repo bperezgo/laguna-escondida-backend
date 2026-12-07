@@ -672,7 +672,7 @@ func (f *flexibleInt) UnmarshalJSON(data []byte) error {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil {
-		return fmt.Errorf("invalid status code %q: %w", raw, err)
+		return fmt.Errorf("invalid status code in provider response: %w", err)
 	}
 	*f = flexibleInt(n)
 	return nil
@@ -756,7 +756,14 @@ func (c *ElectronicInvoiceClient) VoidInvoice(
 	}})
 }
 
+// noteRequestTimeout bounds a note call: the invoice's row lock is held while it runs, and the
+// shared HTTP client has no timeout of its own.
+var noteRequestTimeout = 30 * time.Second
+
 func (c *ElectronicInvoiceClient) postNote(ctx context.Context, endpoint string, payload any) (res *dto.IssuedInvoiceNote, err error) {
+	ctx, cancel := context.WithTimeout(ctx, noteRequestTimeout)
+	defer cancel()
+
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal %s request: %w", endpoint, err)

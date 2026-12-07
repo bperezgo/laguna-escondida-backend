@@ -303,7 +303,7 @@ export default function InvoiceNotesPageClient({ billId }: { billId?: string }) 
                         {money(note.pay_amount)}
                       </td>
                       <td style={{ textAlign: "center" }}>
-                        {note.document_url ? (
+                        {note.document_url && /^https:\/\//i.test(note.document_url) ? (
                           <Button
                             variant="ghost"
                             size="sm"

@@ -293,6 +293,29 @@ This endpoint does not call LaFactura. On this read endpoint only, a bill withou
 - **Whether the credit note needs `rangeKey`.** Send one without it in habilitación.
 - **Whether `verifyStatus` on a note `tascode` returns `process`, `PDF` and `ATTACHED`** as it does for invoices.
 
+**Review of the implementation (task 7.1).** Each row of the table above, checked against the diff:
+
+| Boundary | Result |
+|---|---|
+| Role | `POST /api/invoice-notes` and `/void` use `RequirePermission(InvoiceNotesCreate)`; only Admin holds it (`TestInvoiceNoteHandler_MissingPermission`). |
+| Plan | `/api/invoice-notes` is in `plans.Routes`; `TestStarterPlan_RefusesInvoiceNotes` and the all-routes sweep refuse a starter organization on all four routes. |
+| Tenant | Every `invoice_notes`, `bills` and `pending_invoices` query goes through `TenantDB`/`TenantTx`; the insert stamps `organization_id` from the context; the list's lateral join also matches `organization_id`. Integration tests: `OtherOrganizationBill`, `FindSubmittedPayloadByBillID` (another org), `List` (another org). The `tascode` sent to the provider always comes from the tenant-scoped bill or note row, never from the request. |
+| Business integrity | `SELECT … FOR UPDATE` on the bill, the ledger read, the guard, the insert and the provider call share one transaction (`TestInvoiceNoteRepository_ConcurrentCredits`: one of two 60.000 credits wins). The insert runs before the provider call, so a colliding id never reaches the provider. |
+| Provider | The note adapter never puts the response body in an error and never logs; `ProviderError` carries only `status.text`; the handler answers a transport failure with a fixed message. The service strips the URL from a failed PDF/XML download, since a provider link can carry a signed token. |
+| Resource | Limits are checked before any provider call (100 lines, string lengths, 1 MB body). A price or rate with a huge exponent (`1e99999999`) is refused before any comparison, which would otherwise allocate a huge integer. |
+| Fiscal document only | The service takes no stock, payment, cash or bill-writing port. The repository writes only `invoice_notes`; the bill is read `FOR UPDATE` and left untouched (`TestInvoiceNoteRepository_BillUnchanged`, including `updated_at`). |
+
+Findings fixed in this change:
+- **The shared HTTP client has no timeout**, so D4's "the `httpclient.Client` timeout bounds the wait" did not hold: a provider that never answers would keep the invoice's row lock and a database connection open. `postNote` now bounds each call to 30 seconds.
+- **Huge-exponent decimals** in line prices and rates (above).
+- **Provider document links in logs** (above).
+
+Deviations from the design:
+- **D2, delivery-fee line.** The stored payload's `Bill.Products` already ends with the delivery-fee line (the submission service appends it before it stores the payload), so appending another one would duplicate it. The lines are read as stored.
+- **Migration number.** `000103` was taken on `main` by `contacts_optional_phone`; the migration is `000104`.
+
+**Validation results (outside the repo, not done here):** all four items in "Needs validation" above still need a habilitación account: `intID` deduplication for notes, active `creditNote` and `debitNote` ranges, whether the credit note needs `rangeKey`, and whether `verifyStatus` on a note `tascode` returns `process`, `PDF` and `ATTACHED`. The code relies on the last one for the status job and on the first for retries after a lost response.
+
 ## Risks / Trade-offs
 
 - **The bill row is locked during a slow LaFactura call.** The lock covers one bill only. Paying or editing that bill already happened long before, so nothing contends except another note on the same invoice.

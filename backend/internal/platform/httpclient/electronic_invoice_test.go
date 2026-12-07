@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
@@ -869,4 +870,25 @@ func TestGet_Process(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, resp.Process)
+}
+
+func TestCreateCreditNote_ProviderThatNeverAnswersTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	previous := noteRequestTimeout
+	noteRequestTimeout = 50 * time.Millisecond
+	defer func() { noteRequestTimeout = previous }()
+
+	res, err := createTestClient(server).CreateCreditNote(context.Background(), testNoteRequest())
+
+	assert.Nil(t, res)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "testpass")
 }

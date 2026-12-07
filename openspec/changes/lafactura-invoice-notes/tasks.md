@@ -161,7 +161,7 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 7. Security review
 
-- [ ] 7.1 Run the security-audit skill in guidance mode (a focused review, not the full audit) over this change's diff, against design.md "Security". Cover:
+- [x] 7.1 Run the security-audit skill in guidance mode (a focused review, not the full audit) over this change's diff, against design.md "Security". Cover:
   - tenant scoping of every `invoice_notes`, `bills` and `pending_invoices` query added;
   - the lock and guard sitting in one transaction;
   - permission and plan on all four routes;
