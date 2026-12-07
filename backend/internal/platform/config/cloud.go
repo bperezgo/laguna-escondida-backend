@@ -29,6 +29,8 @@ type Cloud struct {
 	// StockReconcileCron is the on-hand invariant check. It corrects nothing, so daily is
 	// enough to catch a silent corruption while the ledger stays intact.
 	StockReconcileCron string
+	// InvoiceNoteStatusCron verifies pending credit and debit notes with the provider.
+	InvoiceNoteStatusCron string
 
 	// Relayed edge telemetry goes to the cloud Alloy sidecar, which owns the Grafana Cloud
 	// credentials. Without the forward URL the ingest routes are not wired.
@@ -110,6 +112,11 @@ func LoadCloud() (*Cloud, error) {
 		return nil, err
 	}
 
+	invoiceNoteStatusCron := envOr("INVOICE_NOTE_STATUS_CRON", "*/10 * * * *")
+	if err = validateCronExpression("INVOICE_NOTE_STATUS_CRON", invoiceNoteStatusCron); err != nil {
+		return nil, err
+	}
+
 	telemetryForwardURL := os.Getenv("TELEMETRY_FORWARD_URL")
 	telemetryTenantID := os.Getenv("TELEMETRY_TENANT_ID")
 	if telemetryForwardURL != "" && telemetryTenantID == "" {
@@ -178,6 +185,7 @@ func LoadCloud() (*Cloud, error) {
 		SupportDocumentURLCron: envOr("SUPPORT_DOCUMENT_URL_CRON", "30 * * * *"),
 		InvoiceSubmitCron:      envOr("INVOICE_SUBMIT_CRON", "* * * * *"),
 		StockReconcileCron:     stockReconcileCron,
+		InvoiceNoteStatusCron:  invoiceNoteStatusCron,
 		TelemetryForwardURL:    telemetryForwardURL,
 		TelemetryTenantID:      telemetryTenantID,
 		MarketingEvents:        marketingEvents,

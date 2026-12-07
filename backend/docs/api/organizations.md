@@ -120,7 +120,7 @@ Any field from [Organization Fields](#organization-fields) except the read-only 
 | ------------ | ------ | -------- | ---------------------------------------------------------------------- |
 | `name`       | string | Yes      | Legal or commercial name                                               |
 | `slug`       | string | Yes      | Unique, URL-safe identifier; cannot be changed later                   |
-| `einvoicing` | object | No       | `{"invoice_prefix": "...", "support_document_prefix": "..."}`         |
+| `einvoicing` | object | No       | `{"invoice_prefix": "...", "support_document_prefix": "...", "credit_note_prefix": "...", "debit_note_prefix": "...", "debit_note_range_key": "..."}` (the note fields are optional) |
 | …            |        | No       | Any other setting                                                      |
 
 ### Example Request (minimal)
@@ -180,7 +180,10 @@ Any field from [Organization Fields](#organization-fields) except the read-only 
   "primary_color": "#0E7C86",
   "einvoicing": {
     "invoice_prefix": "MUE",
-    "support_document_prefix": "DSM"
+    "support_document_prefix": "DSM",
+    "credit_note_prefix": "NCM",
+    "debit_note_prefix": "NDM",
+    "debit_note_range_key": ""
   }
 }
 ```
@@ -211,7 +214,10 @@ Any field from [Organization Fields](#organization-fields) except the read-only 
   "secondary_color": null,
   "einvoicing": {
     "invoice_prefix": "MUE",
-    "support_document_prefix": "DSM"
+    "support_document_prefix": "DSM",
+    "credit_note_prefix": "NCM",
+    "debit_note_prefix": "NDM",
+    "debit_note_range_key": ""
   },
   "settings": {
     "ordering": {
@@ -298,7 +304,10 @@ GET /api/platform/organizations?status=pending
       "secondary_color": null,
       "einvoicing": {
         "invoice_prefix": "LAG",
-        "support_document_prefix": "DS"
+        "support_document_prefix": "DS",
+        "credit_note_prefix": "",
+        "debit_note_prefix": "",
+        "debit_note_range_key": ""
       },
       "settings": {
         "ordering": {
@@ -532,7 +541,7 @@ When the cloud has its billing keys, a signup does not wait for this: the admin 
 
 ## Set E-Invoicing Prefixes
 
-Creates or replaces the organization's electronic-invoice and support-document prefixes.
+Creates or replaces the organization's electronic-invoice, support-document and [invoice note](./invoice-notes.md) settings.
 
 ```
 PUT /api/platform/organizations/:id/einvoicing
@@ -546,13 +555,21 @@ PUT /api/platform/organizations/:id/einvoicing
 | ------------------------- | ------ | -------- | ------------------------------------------------ |
 | `invoice_prefix`          | string | Yes      | `^[A-Z0-9]{1,10}$`                               |
 | `support_document_prefix` | string | Yes      | `^[A-Z0-9]{1,10}$`, must differ from the invoice prefix |
+| `credit_note_prefix`      | string | No       | Prefix of the credit notes and voids; empty or `^[A-Z0-9]{1,10}$`. Empty disables credit notes and voids (`note_prefix_not_configured`) |
+| `debit_note_prefix`       | string | No       | Prefix of the debit notes; empty or `^[A-Z0-9]{1,10}$`. Empty disables debit notes |
+| `debit_note_range_key`    | string | No       | The `rangeKey` of the account's debit-note range, sent with every debit note; up to 64 characters, may be empty |
+
+The request replaces the whole set: an omitted note field is saved empty. The provider numbers the notes, so the note prefixes need no counter. Activate the credit-note and debit-note ranges in LaFactura before setting them.
 
 ### Example Request
 
 ```json
 {
   "invoice_prefix": "MUE",
-  "support_document_prefix": "DSM"
+  "support_document_prefix": "DSM",
+  "credit_note_prefix": "NCM",
+  "debit_note_prefix": "NDM",
+  "debit_note_range_key": "RANGE-KEY-FROM-LAFACTURA"
 }
 ```
 
@@ -561,13 +578,16 @@ PUT /api/platform/organizations/:id/einvoicing
 ```json
 {
   "invoice_prefix": "MUE",
-  "support_document_prefix": "DSM"
+  "support_document_prefix": "DSM",
+  "credit_note_prefix": "NCM",
+  "debit_note_prefix": "NDM",
+  "debit_note_range_key": "RANGE-KEY-FROM-LAFACTURA"
 }
 ```
 
 ### Error Responses
 
-**400 Bad Request** - Invalid or equal prefixes
+**400 Bad Request** - Invalid or equal prefixes, a note prefix that is not empty or `^[A-Z0-9]{1,10}$`, or a `debit_note_range_key` over 64 characters
 
 ```json
 {

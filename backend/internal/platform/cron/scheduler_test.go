@@ -59,7 +59,8 @@ func newReconcileScheduler(t *testing.T, stockCron string) (*Scheduler, *mocks.M
 	scheduler, err := NewScheduler(
 		cronOrganizations(t), nil, nil, nil,
 		service.NewStockReconciliationService(repo, nil, nil, nil, logger),
-		"0 * * * *", "30 * * * *", "* * * * *", stockCron,
+		nil,
+		"0 * * * *", "30 * * * *", "* * * * *", stockCron, "*/10 * * * *",
 		logger,
 	)
 	require.NoError(t, err)
@@ -72,8 +73,16 @@ func TestScheduler_RegistersStockReconciliationJob(t *testing.T) {
 
 	require.NoError(t, scheduler.registerJobs())
 
-	assert.Len(t, scheduler.scheduler.Jobs(), 4)
+	assert.Len(t, scheduler.scheduler.Jobs(), 5)
 	assert.Contains(t, logs.String(), "Registered cron job: reconcileStock")
+}
+
+func TestScheduler_RegistersInvoiceNoteStatusJob(t *testing.T) {
+	scheduler, _, logs := newReconcileScheduler(t, "15 3 * * *")
+
+	require.NoError(t, scheduler.registerJobs())
+
+	assert.Contains(t, logs.String(), "Registered cron job: updateInvoiceNoteStatuses")
 }
 
 func TestScheduler_RejectsInvalidStockReconciliationCron(t *testing.T) {

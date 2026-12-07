@@ -42,6 +42,12 @@ const (
 	InvoicesExport Permission = "invoices:export"
 )
 
+// Invoice note permissions
+const (
+	InvoiceNotesRead   Permission = "invoice-notes:read"
+	InvoiceNotesCreate Permission = "invoice-notes:create"
+)
+
 // Command permissions
 const (
 	CommandsRead   Permission = "commands:read"
@@ -194,6 +200,8 @@ func AllPermissions() []Permission {
 		CatalogImport,
 		// Invoices
 		InvoicesRead, InvoicesCreate, InvoicesExport,
+		// Invoice notes
+		InvoiceNotesRead, InvoiceNotesCreate,
 		// Commands
 		CommandsRead, CommandsUpdate,
 		// Bill Owners

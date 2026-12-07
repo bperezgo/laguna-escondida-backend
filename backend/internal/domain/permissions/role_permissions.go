@@ -67,6 +67,8 @@ var RolePermissions = map[int][]Permission{
 		StockRead, StockCreate, StockUpdate, StockDelete,
 		// Invoices - full access
 		InvoicesRead, InvoicesCreate, InvoicesExport,
+		// Invoice notes - can view; only admins issue a fiscal correction
+		InvoiceNotesRead,
 		// Commands - full access
 		CommandsRead, CommandsUpdate,
 		// Bill Owners - can view
@@ -111,6 +113,8 @@ var RolePermissions = map[int][]Permission{
 	RoleAccountant: {
 		// Invoices - can view and export
 		InvoicesRead, InvoicesExport,
+		// Invoice notes - can view
+		InvoiceNotesRead,
 		// Suppliers - can view
 		SuppliersRead,
 		// Purchase Entries - full access

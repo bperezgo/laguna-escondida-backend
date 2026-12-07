@@ -70,7 +70,7 @@ func TestLoadCloud_ElectronicInvoiceRequired(t *testing.T) {
 
 func TestLoadCloud_CronDefaults(t *testing.T) {
 	setCloudEnv(t)
-	for _, name := range []string{"INVOICE_URL_CRON", "SUPPORT_DOCUMENT_URL_CRON", "INVOICE_SUBMIT_CRON", "STOCK_RECONCILE_CRON"} {
+	for _, name := range []string{"INVOICE_URL_CRON", "SUPPORT_DOCUMENT_URL_CRON", "INVOICE_SUBMIT_CRON", "STOCK_RECONCILE_CRON", "INVOICE_NOTE_STATUS_CRON"} {
 		t.Setenv(name, "")
 	}
 
@@ -81,6 +81,18 @@ func TestLoadCloud_CronDefaults(t *testing.T) {
 	assert.Equal(t, "30 * * * *", cfg.SupportDocumentURLCron)
 	assert.Equal(t, "* * * * *", cfg.InvoiceSubmitCron)
 	assert.Equal(t, "15 3 * * *", cfg.StockReconcileCron)
+	assert.Equal(t, "*/10 * * * *", cfg.InvoiceNoteStatusCron)
+}
+
+func TestLoadCloud_InvoiceNoteStatusCron_InvalidExpressionReturnsError(t *testing.T) {
+	setCloudEnv(t)
+	t.Setenv("INVOICE_NOTE_STATUS_CRON", "not a cron")
+
+	cfg, err := LoadCloud()
+
+	require.Error(t, err)
+	assert.Nil(t, cfg)
+	assert.Contains(t, err.Error(), "INVOICE_NOTE_STATUS_CRON")
 }
 
 func TestLoadCloud_StockReconcileCron_InvalidExpressionReturnsError(t *testing.T) {

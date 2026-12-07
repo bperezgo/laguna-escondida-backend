@@ -24,6 +24,7 @@ type cloudHandlers struct {
 	invoice         *handler.InvoiceHandler
 	productPhoto    *handler.ProductPhotoHandler
 	supportDocument *handler.SupportDocumentHandler
+	invoiceNote     *handler.InvoiceNoteHandler
 	sync            *handler.SyncHandler
 	telemetry       *handler.TelemetryHandler
 	stock           *handler.StockHandler
@@ -106,6 +107,12 @@ func registerCloudRoutes(router *gin.Engine, adminAPIKey string, jwtService *ser
 	router.POST("/api/support-documents", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsCreate), h.supportDocument.CreateSupportDocumentHandler)
 	router.GET("/api/support-documents", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsRead), h.supportDocument.ListSupportDocumentsHandler)
 	router.GET("/api/support-documents/export", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsExport), h.supportDocument.ExportSupportDocumentsCSVHandler)
+
+	// Invoice note routes: the credit and debit notes that correct an electronic invoice
+	router.GET("/api/invoice-notes", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.InvoiceNotesRead), h.invoiceNote.ListNotesHandler)
+	router.GET("/api/invoice-notes/invoices/:bill_id", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.InvoiceNotesRead), h.invoiceNote.InvoiceForNotesHandler)
+	router.POST("/api/invoice-notes", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.InvoiceNotesCreate), h.invoiceNote.CreateNoteHandler)
+	router.POST("/api/invoice-notes/void", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.InvoiceNotesCreate), h.invoiceNote.VoidInvoiceHandler)
 
 	// Cloud sync aggregate: accept pushes from edge nodes and serve reference changes.
 	// Each acts for the organization the calling node is registered to.

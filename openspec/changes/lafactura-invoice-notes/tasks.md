@@ -106,7 +106,7 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 4. HTTP, permissions, plan gate, wiring, cron and API docs
 
-- [ ] 4.1 Write the tests first:
+- [x] 4.1 Write the tests first:
   - `backend/internal/platform/handler/invoice_note_handler_test.go`, copying the setup of existing handler tests and the `RequirePermission` usage:
     - `TestInvoiceNoteHandler_Unauthenticated`: 401 with no token.
     - `TestInvoiceNoteHandler_MissingPermission`: a Server role (1) on POST gives 403; a Manager on GET gives 200 and on POST gives 403.
@@ -121,14 +121,14 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
   - Cases in `role_permissions_test.go`: Manager and Accountant have read and not create; Admin has both.
 
   Verify: `go test ./internal/platform/handler ./internal/domain/plans ./internal/domain/permissions ./internal/platform/cron ./internal/platform/config ./internal/bootstrap` fails, citing the missing handler, constants, plan route, scheduler parameters and config field.
-- [ ] 4.2 Add `InvoiceNotesRead` and `InvoiceNotesCreate` to `backend/internal/domain/permissions/permissions.go` and `AllPermissions()`, and grant read to Manager and Accountant in `role_permissions.go`. Add `{Prefix: "/api/invoice-notes", Feature: FeatureEInvoicing}` to `backend/internal/domain/plans/plans.go`. Verify: the permission and plan tests from 4.1 pass.
-- [ ] 4.3 Create `backend/internal/platform/handler/invoice_note_handler.go` (D10, D11, D13). Wire it:
+- [x] 4.2 Add `InvoiceNotesRead` and `InvoiceNotesCreate` to `backend/internal/domain/permissions/permissions.go` and `AllPermissions()`, and grant read to Manager and Accountant in `role_permissions.go`. Add `{Prefix: "/api/invoice-notes", Feature: FeatureEInvoicing}` to `backend/internal/domain/plans/plans.go`. Verify: the permission and plan tests from 4.1 pass.
+- [x] 4.3 Create `backend/internal/platform/handler/invoice_note_handler.go` (D10, D11, D13). Wire it:
   - in `backend/internal/bootstrap/routes_cloud.go`: the `cloudHandlers` field and the four routes after `:107`;
   - in `backend/internal/bootstrap/cloud.go`: the repository and service after the submission service, plus the maintenance and handler arguments.
 
   Verify: the handler tests from 4.1 pass, and `go build ./...` passes.
-- [ ] 4.4 Add `InvoiceNoteStatusCron` to `backend/internal/platform/config/cloud.go`, the two `NewScheduler` parameters and the `updateInvoiceNoteStatuses` job to `backend/internal/platform/cron/scheduler.go`, and the arguments in `backend/internal/bootstrap/cloud.go:192-201` (D9, Implementation Map §4). Verify: the scheduler, config and plan-route tests from 4.1 pass.
-- [ ] 4.5 Write `backend/docs/api/invoice-notes.md` (headings as in `support-documents.md`, D13 shapes, D11 error table, the plan note as at the top of `invoices.md`). Add the create-credit-note and void examples to `backend/docs/examples/curl-examples.md`. Document the three settings fields in `backend/docs/api/organizations.md` (the e-invoicing sections near `:76` and `:123`), and the `invoice-notes:*` permissions in `backend/docs/api/invoice-notes.md`. Verify: every endpoint in `routes_cloud.go` under `/api/invoice-notes` appears in the doc, and `make lint` and `make test` exit 0.
+- [x] 4.4 Add `InvoiceNoteStatusCron` to `backend/internal/platform/config/cloud.go`, the two `NewScheduler` parameters and the `updateInvoiceNoteStatuses` job to `backend/internal/platform/cron/scheduler.go`, and the arguments in `backend/internal/bootstrap/cloud.go:192-201` (D9, Implementation Map §4). Verify: the scheduler, config and plan-route tests from 4.1 pass.
+- [x] 4.5 Write `backend/docs/api/invoice-notes.md` (headings as in `support-documents.md`, D13 shapes, D11 error table, the plan note as at the top of `invoices.md`). Add the create-credit-note and void examples to `backend/docs/examples/curl-examples.md`. Document the three settings fields in `backend/docs/api/organizations.md` (the e-invoicing sections near `:76` and `:123`), and the `invoice-notes:*` permissions in `backend/docs/api/invoice-notes.md`. Verify: every endpoint in `routes_cloud.go` under `/api/invoice-notes` appears in the doc, and `make lint` and `make test` exit 0.
 
 ## 5. Invoice list shows credits (parallel-safe with §6)
 
