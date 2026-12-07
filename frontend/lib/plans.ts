@@ -95,6 +95,7 @@ export const PLAN_CARDS: { plan: Plan; title: string; includes: string[] }[] = [
 // The app's pages behind a feature; a page not listed is core.
 export const PAGE_FEATURES: readonly [string, Feature][] = [
   ["/invoices", "einvoicing"],
+  ["/invoice-notes", "einvoicing"],
   ["/support-documents", "einvoicing"],
   ["/reservations", "customer_channels"],
   ["/deliveries", "customer_channels"],

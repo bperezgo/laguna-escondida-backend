@@ -142,16 +142,16 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 6. Frontend: notes page, form and invoices link
 
-- [ ] 6.1 Write the tests first:
+- [x] 6.1 Write the tests first:
   - `frontend/components/invoice-notes/noteTotals.test.ts`: covers the D3 cases from 3.1, with the same numbers (1 of 2 units at 50.000 ICO 8% gives 46296.30 / 3703.70 / 50000.00), a VAT 19% line, and a header sum.
   - `frontend/lib/api/invoiceNotes.test.ts`, stubbing `globalThis.fetch` as in `organizationApiKeys.test.ts`: `create` POSTs to `/api/invoice-notes` with the body; `void` POSTs to `/api/invoice-notes/void`; `invoice` GETs `/api/invoice-notes/invoices/<id>`; a 422 `credit_exceeds_invoice` surfaces the code.
   - `frontend/components/invoice-notes/noteErrors.test.ts`: each D15 code gives its message; `provider_error` includes the provider text; `plan_required` and an unknown code fall back to `apiErrorMessage`.
   - Cases in `frontend/lib/plans.test.ts` (`/invoice-notes` requires `einvoicing`) and `frontend/lib/home/navItems.test.ts` (the nav item is hidden without `INVOICE_NOTES_READ` and on the edge).
 
   Verify: `pnpm test` fails on the missing modules.
-- [ ] 6.2 Create `frontend/types/invoice-note.ts`, `frontend/lib/api/invoiceNotes.ts`, `frontend/components/invoice-notes/noteTotals.ts`, `frontend/components/invoice-notes/noteErrors.ts` and `frontend/components/invoice-notes/labels.ts` (D15). Add `INVOICE_NOTES_READ` and `INVOICE_NOTES_CREATE` to `frontend/lib/permissions/constants.ts`, the page feature to `frontend/lib/plans.ts`, and the nav item to `frontend/lib/home/navItems.ts`. Add `credited_amount` and `voided` to `frontend/types/invoice.ts`. Verify: the tests from 6.1 pass.
-- [ ] 6.3 Create the proxy routes `frontend/app/api/invoice-notes/route.ts`, `frontend/app/api/invoice-notes/void/route.ts` and `frontend/app/api/invoice-notes/invoices/[billId]/route.ts`, copying `frontend/app/api/invoices/route.ts`. Verify: `pnpm lint` and `pnpm build` pass.
-- [ ] 6.4 Create the page and its parts, following D14:
+- [x] 6.2 Create `frontend/types/invoice-note.ts`, `frontend/lib/api/invoiceNotes.ts`, `frontend/components/invoice-notes/noteTotals.ts`, `frontend/components/invoice-notes/noteErrors.ts` and `frontend/components/invoice-notes/labels.ts` (D15). Add `INVOICE_NOTES_READ` and `INVOICE_NOTES_CREATE` to `frontend/lib/permissions/constants.ts`, the page feature to `frontend/lib/plans.ts`, and the nav item to `frontend/lib/home/navItems.ts`. Add `credited_amount` and `voided` to `frontend/types/invoice.ts`. Verify: the tests from 6.1 pass.
+- [x] 6.3 Create the proxy routes `frontend/app/api/invoice-notes/route.ts`, `frontend/app/api/invoice-notes/void/route.ts` and `frontend/app/api/invoice-notes/invoices/[billId]/route.ts`, copying `frontend/app/api/invoices/route.ts`. Verify: `pnpm lint` and `pnpm build` pass.
+- [x] 6.4 Create the page and its parts, following D14:
   - `frontend/components/invoice-notes/InvoiceNoteForm.tsx`: credit and debit modes, concept select with the D15 labels, D15 button and confirmation copy, invoice-line rows with capped quantity, free-form rows with the tax select, totals preview from `noteTotals.ts`, confirmation modal, `crypto.randomUUID()` id.
   - `frontend/components/invoice-notes/InvoiceNotesPageClient.tsx`: invoice summary, notes list, the three buttons behind `INVOICE_NOTES_CREATE`, a void confirmation with a reason and the D15 copy, status and kind badges from `labels.ts`, and API errors shown through `noteErrorMessage`.
   - `frontend/app/(main)/invoice-notes/page.tsx`.

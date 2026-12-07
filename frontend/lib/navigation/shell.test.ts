@@ -37,7 +37,7 @@ test("a full-plan admin gets Inicio and the five groups in order", () => {
       ["Vender", ["/orders", "/kitchen", "/deliveries", "/my-deliveries", "/reservations"]],
       ["Menú", ["/products"]],
       ["Inventario", ["/stock", "/suppliers", "/purchase-entries"]],
-      ["Finanzas", ["/financial", "/close", "/expenses", "/invoices", "/support-documents"]],
+      ["Finanzas", ["/financial", "/close", "/expenses", "/invoices", "/invoice-notes", "/support-documents"]],
       ["Ajustes", ["/users", "/ajustes/integraciones", "/ajustes/notificaciones", "/ajustes/instalar-caja", "/ajustes/suscripcion"]],
     ]
   );
@@ -46,7 +46,7 @@ test("a full-plan admin gets Inicio and the five groups in order", () => {
 test("a starter admin gets no customer channels, and no e-invoicing", () => {
   const nav = cloudNavigation(cloud({ plan: "starter" }));
   const shown = hrefs(cloudEntries(nav));
-  for (const href of ["/deliveries", "/reservations", "/invoices", "/support-documents"]) {
+  for (const href of ["/deliveries", "/reservations", "/invoices", "/invoice-notes", "/support-documents"]) {
     assert.ok(!shown.includes(href), href);
   }
   assert.deepEqual(hrefs(nav.groups.at(-1)!.entries), ["/users", "/ajustes/instalar-caja", "/ajustes/suscripcion"]);
