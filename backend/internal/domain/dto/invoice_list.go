@@ -17,6 +17,9 @@ type InvoiceListItem struct {
 	CUFE           string          `json:"cufe"`
 	Tascode        string          `json:"tascode"`
 	CustomerID     *string         `json:"customer_id,omitempty"`
+	// CreditedAmount sums the credit notes and voids that were not rejected; Voided is a void or a concept 2 credit note.
+	CreditedAmount decimal.Decimal `json:"credited_amount"`
+	Voided         bool            `json:"voided"`
 	PDFStoragePath *string         `json:"-"`
 	XMLStoragePath *string         `json:"-"`
 	PDFDownloadURL *string         `json:"pdf_download_url,omitempty"`

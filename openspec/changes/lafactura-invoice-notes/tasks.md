@@ -132,13 +132,13 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
 
 ## 5. Invoice list shows credits (parallel-safe with §6)
 
-- [ ] 5.1 Write `TestBillRepository_FindByCriteria_CreditedAmount` in the new file `backend/internal/platform/postgres/repository/bill_repository_credits_integration_test.go` (testcontainers setup copied from `bill_sync_applier_integration_test.go`; run with `DB_HOST=` empty). Cases:
+- [x] 5.1 Write `TestBillRepository_FindByCriteria_CreditedAmount` in the new file `backend/internal/platform/postgres/repository/bill_repository_credits_integration_test.go` (testcontainers setup copied from `bill_sync_applier_integration_test.go`; run with `DB_HOST=` empty). Cases:
   - no notes gives 0 and false;
   - credit 30.000 plus a rejected 10.000 gives 30000 and false;
   - a void gives `voided` true.
 
   Verify: it fails on the missing `CreditedAmount` field.
-- [ ] 5.2 Add `CreditedAmount` and `Voided` to `backend/internal/domain/dto/invoice_list.go`, and the lateral join to `FindByCriteria` in `backend/internal/platform/postgres/repository/bill_repository.go` (D12). Document both fields in `backend/docs/api/invoices.md`. Verify: the test from 5.1 passes, and `make test` exits 0.
+- [x] 5.2 Add `CreditedAmount` and `Voided` to `backend/internal/domain/dto/invoice_list.go`, and the lateral join to `FindByCriteria` in `backend/internal/platform/postgres/repository/bill_repository.go` (D12). Document both fields in `backend/docs/api/invoices.md`. Verify: the test from 5.1 passes, and `make test` exits 0.
 
 ## 6. Frontend: notes page, form and invoices link
 

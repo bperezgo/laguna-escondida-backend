@@ -207,6 +207,8 @@ GET /api/invoices?page=1&page_size=20&created_at_start=2024-01-01T00:00:00Z&crea
       "cufe": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1",
       "tascode": "TAS-2024-00042",
       "customer_id": "1234567890",
+      "credited_amount": "30000",
+      "voided": false,
       "pdf_download_url": "https://storage.example.com/org/sales_invoices/7a1b2c3d-4e5f-6789-abcd-ef0123456789.pdf?X-Signature=...",
       "xml_download_url": "https://storage.example.com/org/sales_invoices/7a1b2c3d-4e5f-6789-abcd-ef0123456789.xml?X-Signature=...",
       "created_at": "2024-01-15T10:30:00Z"
@@ -243,6 +245,8 @@ GET /api/invoices?page=1&page_size=20&created_at_start=2024-01-01T00:00:00Z&crea
 | `cufe`             | string  | Código Único de Factura Electrónica — unique invoice code from DIAN      |
 | `tascode`          | string  | Internal reference code from the invoicing provider                      |
 | `customer_id`      | string  | Customer document number (`null` for anonymous sales)                    |
+| `credited_amount`  | decimal | Sum of the invoice's credit notes and voids that were not rejected (`0` when none); see [Invoice Notes](./invoice-notes.md) |
+| `voided`           | boolean | `true` when the invoice has a void or a concept 2 credit note that was not rejected |
 | `pdf_download_url` | string  | Presigned URL to download the PDF (1-hour expiry, `null` if not stored)  |
 | `xml_download_url` | string  | Presigned URL to download the XML (1-hour expiry, `null` if not stored)  |
 | `created_at`       | datetime| Invoice creation timestamp                                               |
