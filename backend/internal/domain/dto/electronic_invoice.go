@@ -88,6 +88,7 @@ type BillWithTascode struct {
 type VerifyInvoiceStatusResponse struct {
 	StatusCode int
 	StatusText string
+	Process    int
 	PDF        string
 	XML        string
 }

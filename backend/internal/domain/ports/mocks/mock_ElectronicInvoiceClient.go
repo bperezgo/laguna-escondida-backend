@@ -81,6 +81,124 @@ func (_c *MockElectronicInvoiceClient_Create_Call) RunAndReturn(run func(context
 	return _c
 }
 
+// CreateCreditNote provides a mock function with given fields: ctx, req
+func (_m *MockElectronicInvoiceClient) CreateCreditNote(ctx context.Context, req *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error) {
+	ret := _m.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateCreditNote")
+	}
+
+	var r0 *dto.IssuedInvoiceNote
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error)); ok {
+		return rf(ctx, req)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) *dto.IssuedInvoiceNote); ok {
+		r0 = rf(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.IssuedInvoiceNote)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) error); ok {
+		r1 = rf(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockElectronicInvoiceClient_CreateCreditNote_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateCreditNote'
+type MockElectronicInvoiceClient_CreateCreditNote_Call struct {
+	*mock.Call
+}
+
+// CreateCreditNote is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *dto.CreateInvoiceNoteProviderRequest
+func (_e *MockElectronicInvoiceClient_Expecter) CreateCreditNote(ctx interface{}, req interface{}) *MockElectronicInvoiceClient_CreateCreditNote_Call {
+	return &MockElectronicInvoiceClient_CreateCreditNote_Call{Call: _e.mock.On("CreateCreditNote", ctx, req)}
+}
+
+func (_c *MockElectronicInvoiceClient_CreateCreditNote_Call) Run(run func(ctx context.Context, req *dto.CreateInvoiceNoteProviderRequest)) *MockElectronicInvoiceClient_CreateCreditNote_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*dto.CreateInvoiceNoteProviderRequest))
+	})
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_CreateCreditNote_Call) Return(_a0 *dto.IssuedInvoiceNote, _a1 error) *MockElectronicInvoiceClient_CreateCreditNote_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_CreateCreditNote_Call) RunAndReturn(run func(context.Context, *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error)) *MockElectronicInvoiceClient_CreateCreditNote_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateDebitNote provides a mock function with given fields: ctx, req
+func (_m *MockElectronicInvoiceClient) CreateDebitNote(ctx context.Context, req *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error) {
+	ret := _m.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateDebitNote")
+	}
+
+	var r0 *dto.IssuedInvoiceNote
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error)); ok {
+		return rf(ctx, req)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) *dto.IssuedInvoiceNote); ok {
+		r0 = rf(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.IssuedInvoiceNote)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *dto.CreateInvoiceNoteProviderRequest) error); ok {
+		r1 = rf(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockElectronicInvoiceClient_CreateDebitNote_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateDebitNote'
+type MockElectronicInvoiceClient_CreateDebitNote_Call struct {
+	*mock.Call
+}
+
+// CreateDebitNote is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *dto.CreateInvoiceNoteProviderRequest
+func (_e *MockElectronicInvoiceClient_Expecter) CreateDebitNote(ctx interface{}, req interface{}) *MockElectronicInvoiceClient_CreateDebitNote_Call {
+	return &MockElectronicInvoiceClient_CreateDebitNote_Call{Call: _e.mock.On("CreateDebitNote", ctx, req)}
+}
+
+func (_c *MockElectronicInvoiceClient_CreateDebitNote_Call) Run(run func(ctx context.Context, req *dto.CreateInvoiceNoteProviderRequest)) *MockElectronicInvoiceClient_CreateDebitNote_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*dto.CreateInvoiceNoteProviderRequest))
+	})
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_CreateDebitNote_Call) Return(_a0 *dto.IssuedInvoiceNote, _a1 error) *MockElectronicInvoiceClient_CreateDebitNote_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_CreateDebitNote_Call) RunAndReturn(run func(context.Context, *dto.CreateInvoiceNoteProviderRequest) (*dto.IssuedInvoiceNote, error)) *MockElectronicInvoiceClient_CreateDebitNote_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateSupportDocument provides a mock function with given fields: ctx, req
 func (_m *MockElectronicInvoiceClient) CreateSupportDocument(ctx context.Context, req *dto.CreateSupportDocumentRequest) (*dto.CreateSupportDocumentResponse, error) {
 	ret := _m.Called(ctx, req)
@@ -195,6 +313,65 @@ func (_c *MockElectronicInvoiceClient_Get_Call) Return(_a0 *dto.VerifyInvoiceSta
 }
 
 func (_c *MockElectronicInvoiceClient_Get_Call) RunAndReturn(run func(context.Context, string) (*dto.VerifyInvoiceStatusResponse, error)) *MockElectronicInvoiceClient_Get_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// VoidInvoice provides a mock function with given fields: ctx, req
+func (_m *MockElectronicInvoiceClient) VoidInvoice(ctx context.Context, req *dto.VoidInvoiceProviderRequest) (*dto.IssuedInvoiceNote, error) {
+	ret := _m.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for VoidInvoice")
+	}
+
+	var r0 *dto.IssuedInvoiceNote
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.VoidInvoiceProviderRequest) (*dto.IssuedInvoiceNote, error)); ok {
+		return rf(ctx, req)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *dto.VoidInvoiceProviderRequest) *dto.IssuedInvoiceNote); ok {
+		r0 = rf(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*dto.IssuedInvoiceNote)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *dto.VoidInvoiceProviderRequest) error); ok {
+		r1 = rf(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockElectronicInvoiceClient_VoidInvoice_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'VoidInvoice'
+type MockElectronicInvoiceClient_VoidInvoice_Call struct {
+	*mock.Call
+}
+
+// VoidInvoice is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *dto.VoidInvoiceProviderRequest
+func (_e *MockElectronicInvoiceClient_Expecter) VoidInvoice(ctx interface{}, req interface{}) *MockElectronicInvoiceClient_VoidInvoice_Call {
+	return &MockElectronicInvoiceClient_VoidInvoice_Call{Call: _e.mock.On("VoidInvoice", ctx, req)}
+}
+
+func (_c *MockElectronicInvoiceClient_VoidInvoice_Call) Run(run func(ctx context.Context, req *dto.VoidInvoiceProviderRequest)) *MockElectronicInvoiceClient_VoidInvoice_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*dto.VoidInvoiceProviderRequest))
+	})
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_VoidInvoice_Call) Return(_a0 *dto.IssuedInvoiceNote, _a1 error) *MockElectronicInvoiceClient_VoidInvoice_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockElectronicInvoiceClient_VoidInvoice_Call) RunAndReturn(run func(context.Context, *dto.VoidInvoiceProviderRequest) (*dto.IssuedInvoiceNote, error)) *MockElectronicInvoiceClient_VoidInvoice_Call {
 	_c.Call.Return(run)
 	return _c
 }
