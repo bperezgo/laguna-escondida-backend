@@ -40,6 +40,7 @@ func (s *NotificationRuleService) Create(ctx context.Context, req *dto.CreateNot
 	if err != nil {
 		return nil, err
 	}
+	req.Conditions.Sources = normalizeSources(req.Conditions.Sources)
 	agg, err := rule.NewAggregateFromCreateRequest(orgID, req)
 	if err != nil {
 		return nil, err
@@ -58,6 +59,9 @@ func (s *NotificationRuleService) Update(ctx context.Context, id string, req *dt
 	existing, err := s.rules.FindByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if req.Conditions != nil {
+		req.Conditions.Sources = normalizeSources(req.Conditions.Sources)
 	}
 	agg := rule.NewAggregateFromDTO(existing)
 	if err := agg.Update(req); err != nil {
@@ -94,4 +98,16 @@ func (s *NotificationRuleService) ensureChannel(ctx context.Context, channelID s
 		return fmt.Errorf("%w: %w", domainError.ErrNotificationRuleOperation, err)
 	}
 	return nil
+}
+
+// normalizeSources maps the legacy whatsapp source to agent for one release, as an older frontend bundle may still send it.
+func normalizeSources(sources []dto.ReservationSource) []dto.ReservationSource {
+	if sources == nil {
+		return nil
+	}
+	out := make([]dto.ReservationSource, len(sources))
+	for i, s := range sources {
+		out[i] = dto.NormalizeReservationSource(s)
+	}
+	return out
 }

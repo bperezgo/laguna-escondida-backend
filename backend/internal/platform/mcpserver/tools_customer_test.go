@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -39,12 +40,15 @@ type recordedRequest struct {
 }
 
 type fakeOrder struct {
-	ID        string
-	Phone     string
-	Type      dto.OrderType
-	CreatedAt time.Time
-	Voided    bool
-	Paid      bool
+	ID    string
+	Phone string
+	// IdentityChannel and IdentityID are the guest's channel user id, for an order taken without a phone.
+	IdentityChannel string
+	IdentityID      string
+	Type            dto.OrderType
+	CreatedAt       time.Time
+	Voided          bool
+	Paid            bool
 	// Expired is a void for lack of payment; PaymentURL is the active link of an open order.
 	Expired    bool
 	PaymentURL string
@@ -93,10 +97,10 @@ func newFakeBackend(t *testing.T) *fakeBackend {
 		b.writeJSON(w, http.StatusOK, b.settings)
 	})
 	mux.HandleFunc("GET /api/orders", func(w http.ResponseWriter, r *http.Request) {
-		b.writeJSON(w, http.StatusOK, b.list(r.URL.Query().Get("customer_phone"), false))
+		b.writeJSON(w, http.StatusOK, b.list(r.URL.Query(), false))
 	})
 	mux.HandleFunc("GET /api/orders/closed", func(w http.ResponseWriter, r *http.Request) {
-		b.writeJSON(w, http.StatusOK, b.list(r.URL.Query().Get("customer_phone"), true))
+		b.writeJSON(w, http.StatusOK, b.list(r.URL.Query(), true))
 	})
 	mux.HandleFunc("GET /api/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		b.writeDetail(w, r.PathValue("id"), false)
@@ -166,11 +170,17 @@ func (b *fakeBackend) requestsTo(method, prefix string) []recordedRequest {
 	return out
 }
 
-func (b *fakeBackend) list(phone string, closed bool) dto.OpenBillListResponse {
+func (b *fakeBackend) list(q url.Values, closed bool) dto.OpenBillListResponse {
 	var out []*dto.OpenBillWithCreator
 	for _, o := range b.orders {
 		isClosed := o.Paid || o.Voided || o.Expired
-		if o.Phone != phone || isClosed != closed {
+		var mine bool
+		if q.Get("identity_channel") != "" {
+			mine = o.IdentityChannel == q.Get("identity_channel") && o.IdentityID == q.Get("identity_id")
+		} else {
+			mine = o.Phone == q.Get("customer_phone")
+		}
+		if !mine || isClosed != closed {
 			continue
 		}
 		item := &dto.OpenBillWithCreator{ID: o.ID, CreatedAt: o.CreatedAt}
@@ -334,7 +344,7 @@ func TestNewMCPServer_FullToolsetKeepsStaffToolsAndAddsZones(t *testing.T) {
 
 func TestCustomerToolset_StaffToolIsUnknown(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "pay_order", Arguments: map[string]any{}})
 
@@ -422,10 +432,10 @@ func TestCustomerTools_HeaderFailuresNeverReachTheBackend(t *testing.T) {
 		args    map[string]any
 		wantErr string
 	}{
-		{"phone missing", nil, "get_my_orders", nil, "customer phone is missing"},
-		{"phone invalid", map[string]string{customerPhoneHeader: "12345"}, "get_my_orders", nil, "not a valid international number"},
-		{"phone missing on cancel", nil, "cancel_my_order", map[string]any{"order_id": "o-1"}, "customer phone is missing"},
-		{"location missing", map[string]string{customerPhoneHeader: "573005551234"}, "check_delivery_location", nil, "share their location"},
+		{"identity missing", nil, "get_my_orders", nil, "customer identity is missing"},
+		{"phone invalid", map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "12345"}, "get_my_orders", nil, "not a valid international number"},
+		{"identity missing on cancel", nil, "cancel_my_order", map[string]any{"order_id": "o-1"}, "customer identity is missing"},
+		{"location missing", map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"}, "check_delivery_location", nil, "share their location"},
 		{"location not a pair", map[string]string{customerLocationHeader: "4.59"}, "check_delivery_location", nil, "is invalid"},
 		{"location not numbers", map[string]string{customerLocationHeader: "north,west"}, "check_delivery_location", nil, "is invalid"},
 		{"latitude out of range", map[string]string{customerLocationHeader: "95,-74.08"}, "check_delivery_location", nil, "is invalid"},
@@ -446,7 +456,7 @@ func TestCustomerTools_HeaderFailuresNeverReachTheBackend(t *testing.T) {
 
 func TestCustomerTools_ForeignSenderIsReadAsInternational(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "34612345678"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "34612345678"})
 
 	_, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -471,7 +481,7 @@ func TestListMenu_OnlySellableWithOptionsFlag(t *testing.T) {
 		{ID: "tomato", Name: "Tomate", Category: "Insumos", ProductType: dto.ProductTypeIngredient},
 	}
 	backend.slots["plate"] = tilapiaSlots()
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "list_menu", nil)
 
@@ -523,7 +533,7 @@ func TestCreateDeliveryOrder_ProductNotOffered(t *testing.T) {
 		productNotOffered(w)
 		return true
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
 
 	text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
 
@@ -540,7 +550,7 @@ func TestUpdateMyOrder_ProductNotOffered(t *testing.T) {
 		productNotOffered(w)
 		return true
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": own, "lines": []map[string]any{
 		{"product_id": "prod-Limonada", "quantity": 1},
@@ -591,7 +601,7 @@ func deliveryArgs() map[string]any {
 
 func TestCreateDeliveryOrder_PostsHeaderPhoneAndPinWithGeneratedIDs(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
 
 	text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
 
@@ -625,7 +635,7 @@ func TestCreateDeliveryOrder_PostsHeaderPhoneAndPinWithGeneratedIDs(t *testing.T
 
 func TestCreateDeliveryOrder_TakeawayNeedsNoPin(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 	args := deliveryArgs()
 	args["order_type"] = "takeaway"
 
@@ -638,8 +648,19 @@ func TestCreateDeliveryOrder_TakeawayNeedsNoPin(t *testing.T) {
 	assert.Nil(t, sent.DeliveryAddress)
 }
 
+func TestCreateDeliveryOrder_PhoneWithoutChannelRefused(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+
+	text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
+
+	assert.True(t, isErr)
+	assert.Contains(t, text, "the customer phone in X-Customer-Phone needs its channel in X-Customer-Channel")
+	assert.Empty(t, backend.recorded(), "zero backend requests")
+}
+
 func TestCreateDeliveryOrder_RejectedBeforeTheBackend(t *testing.T) {
-	both := map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin}
+	both := map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin}
 	tests := []struct {
 		name    string
 		headers map[string]string
@@ -647,7 +668,7 @@ func TestCreateDeliveryOrder_RejectedBeforeTheBackend(t *testing.T) {
 		wantErr string
 	}{
 		{"dine-in", both, func(a map[string]any) { a["order_type"] = "dine_in" }, "takeaway or delivery"},
-		{"delivery without a pin", map[string]string{customerPhoneHeader: "573005551234"}, func(map[string]any) {}, "share their location"},
+		{"delivery without a pin", map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"}, func(map[string]any) {}, "share their location"},
 		{"delivery without address", both, func(a map[string]any) { delete(a, "delivery_address") }, "delivery_address"},
 		{"no lines", both, func(a map[string]any) { a["lines"] = []map[string]any{} }, "at least one line"},
 		{"zero quantity", both, func(a map[string]any) {
@@ -687,7 +708,7 @@ func TestCreateDeliveryOrder_BackendErrorsStateTheReason(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = w.Write([]byte(tt.body))
 			}
-			cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+			cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
 
 			text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
 
@@ -750,7 +771,7 @@ func TestCreateDeliveryOrder_OrderingUnavailableStatesWhy(t *testing.T) {
 				w.WriteHeader(http.StatusUnprocessableEntity)
 				_, _ = w.Write([]byte(tt.body))
 			}
-			cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+			cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
 
 			text, isErr := call(t, cs, "create_delivery_order", tt.args)
 
@@ -870,7 +891,7 @@ func ordersOfTwoCustomers(b *fakeBackend) (own, others, paid string) {
 func TestUpdateMyOrder_OwnUnpaidOrder(t *testing.T) {
 	backend := newFakeBackend(t)
 	own, _, _ := ordersOfTwoCustomers(backend)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": own, "lines": []map[string]any{
 		{"product_id": "prod-Bandeja", "quantity": 1},
@@ -892,7 +913,7 @@ func TestUpdateMyOrder_OwnUnpaidOrder(t *testing.T) {
 func TestCancelMyOrder_OwnUnpaidOrder(t *testing.T) {
 	backend := newFakeBackend(t)
 	own, _, _ := ordersOfTwoCustomers(backend)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "cancel_my_order", map[string]any{"order_id": own})
 
@@ -903,7 +924,7 @@ func TestCancelMyOrder_OwnUnpaidOrder(t *testing.T) {
 func TestUpdateAndCancel_NotMyOrderOrPaidIsNotFound(t *testing.T) {
 	backend := newFakeBackend(t)
 	_, others, paid := ordersOfTwoCustomers(backend)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	var messages []string
 	for _, id := range []string{others, paid, "not-a-real-id"} {
@@ -934,7 +955,7 @@ func TestGetMyOrders_OnlyTheCallersNonVoidedOrders(t *testing.T) {
 	own, others, paid := ordersOfTwoCustomers(backend)
 	voided := uuid.NewString()
 	backend.orders = append(backend.orders, &fakeOrder{ID: voided, Phone: callerPhone, Type: dto.OrderTypeDelivery, CreatedAt: time.Now().UTC(), Voided: true})
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -958,7 +979,7 @@ func TestGetMyOrders_OnlyTheCallersNonVoidedOrders(t *testing.T) {
 
 func TestGetMyOrders_NoOrdersIsAnEmptyList(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -973,7 +994,7 @@ func TestGetMyOrders_NoOrdersIsAnEmptyList(t *testing.T) {
 func TestCreateDeliveryOrder_ReturnsThePaymentLink(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.paymentURL = "https://checkout.wompi.co/l/wl_A"
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}}})
 
@@ -987,7 +1008,7 @@ func TestCreateDeliveryOrder_ReturnsThePaymentLink(t *testing.T) {
 
 func TestCreateDeliveryOrder_WithoutALinkHasNoPaymentURL(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}}})
 
@@ -1002,7 +1023,7 @@ func TestCreateDeliveryOrder_NoPaymentLinksIsRefused(t *testing.T) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = w.Write([]byte(`{"error":"Payment links are not configured for this organization","code":"PAYMENT_LINKS_NOT_CONFIGURED"}`))
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}}})
 
@@ -1014,7 +1035,7 @@ func TestUpdateMyOrder_ReturnsTheNewPaymentLink(t *testing.T) {
 	backend := newFakeBackend(t)
 	own, _, _ := ordersOfTwoCustomers(backend)
 	backend.paymentURL = "https://checkout.wompi.co/l/wl_B"
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": own, "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 2}}})
 
@@ -1031,7 +1052,7 @@ func TestGetMyOrders_PaymentLinksAndExpiredOrders(t *testing.T) {
 		{ID: expired, Phone: callerPhone, Type: dto.OrderTypeTakeaway, CreatedAt: now.Add(-time.Hour), Expired: true, PaymentURL: "https://checkout.wompi.co/l/wl_old"},
 		{ID: cancelled, Phone: callerPhone, Type: dto.OrderTypeTakeaway, CreatedAt: now.Add(-2 * time.Hour), Voided: true},
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -1049,7 +1070,7 @@ func TestGetMyOrders_PaymentLinksAndExpiredOrders(t *testing.T) {
 
 func TestCustomerTools_DescriptionsTellThePaymentRules(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 	tools, err := cs.ListTools(context.Background(), nil)
 	require.NoError(t, err)
 	descriptions := map[string]string{}
@@ -1062,4 +1083,169 @@ func TestCustomerTools_DescriptionsTellThePaymentRules(t *testing.T) {
 	assert.Contains(t, descriptions["update_my_order"], "Returns a new payment_url")
 	assert.Contains(t, descriptions["update_my_order"], "paid or expired")
 	assert.Contains(t, descriptions["get_my_orders"], "expired: cancelled for lack of payment")
+}
+
+// ---------------------------------------------------------------------------
+// Guests identified by a channel user id
+// ---------------------------------------------------------------------------
+
+var bsuidHeaders = map[string]string{customerChannelHeader: "whatsapp", customerUserIDHeader: callerUserID}
+
+func linesOf(product string) []map[string]any {
+	return []map[string]any{{"product_id": product, "quantity": 1}}
+}
+
+func sentCreate(t *testing.T, backend *fakeBackend) dto.CreateOrderRequest {
+	t.Helper()
+	posts := backend.requestsTo(http.MethodPost, "/api/orders")
+	require.Len(t, posts, 1)
+	var sent dto.CreateOrderRequest
+	require.NoError(t, json.Unmarshal(posts[0].Body, &sent))
+	return sent
+}
+
+func TestCreateDeliveryOrder_BSUIDGuestNoPhone(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": linesOf("prod-Bandeja")})
+
+	require.False(t, isErr, text)
+	sent := sentCreate(t, backend)
+	assert.Nil(t, sent.CustomerPhone)
+	require.NotNil(t, sent.CustomerIdentity)
+	assert.Equal(t, dto.ChannelIdentity{Channel: "whatsapp", ID: callerUserID}, *sent.CustomerIdentity)
+	require.NotNil(t, sent.Origin)
+	assert.Equal(t, "whatsapp", *sent.Origin.Channel)
+}
+
+func TestCreateDeliveryOrder_InstagramDelivery(t *testing.T) {
+	backend := newFakeBackend(t)
+	headers := identityHeaders("instagram", instagramID, map[string]string{customerLocationHeader: insidePin})
+	cs := connectCustomer(t, backend, headers)
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
+		"order_type": "delivery", "delivery_address": "Calle 1 #2-3", "lines": linesOf("prod-Bandeja"),
+	})
+
+	require.False(t, isErr, text)
+	sent := sentCreate(t, backend)
+	assert.Nil(t, sent.CustomerPhone)
+	assert.Equal(t, "instagram", *sent.Origin.Channel)
+	assert.Equal(t, "instagram", sent.CustomerIdentity.Channel)
+}
+
+func TestCreateDeliveryOrder_PhoneFromInstagramRefused(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, identityHeaders("instagram", instagramID, map[string]string{customerPhoneHeader: "573005551234"}))
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": linesOf("prod-Bandeja")})
+
+	assert.True(t, isErr)
+	assert.Contains(t, text, "only accepted from WhatsApp")
+	assert.Empty(t, backend.recorded())
+}
+
+func TestCreateDeliveryOrder_ChannelInOrigin(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, identityHeaders("messenger", "6123456789012345", nil))
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": linesOf("prod-Bandeja")})
+
+	require.False(t, isErr, text)
+	assert.Equal(t, "messenger", *sentCreate(t, backend).Origin.Channel)
+}
+
+func TestGetMyOrders_NeitherHeader(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, map[string]string{channelIDHeader: "ch_1"})
+
+	text, isErr := call(t, cs, "get_my_orders", nil)
+
+	assert.True(t, isErr)
+	assert.Contains(t, text, "customer identity is missing")
+	assert.Empty(t, backend.recorded())
+}
+
+func TestGetMyOrders_ByUserID(t *testing.T) {
+	backend := newFakeBackend(t)
+	own := uuid.NewString()
+	backend.orders = []*fakeOrder{
+		{ID: own, IdentityChannel: "whatsapp", IdentityID: callerUserID, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC(), PaymentURL: "https://checkout.wompi.co/l/wl_A"},
+		{ID: uuid.NewString(), IdentityChannel: "whatsapp", IdentityID: otherUserID, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC()},
+		{ID: uuid.NewString(), IdentityChannel: "instagram", IdentityID: callerUserID, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC()},
+	}
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "get_my_orders", nil)
+
+	require.False(t, isErr, text)
+	var result myOrders
+	require.NoError(t, json.Unmarshal([]byte(text), &result))
+	require.Len(t, result.Orders, 1)
+	assert.Equal(t, own, result.Orders[0].OrderID)
+	for _, r := range backend.requestsTo(http.MethodGet, "/api/orders") {
+		if r.Query == "" {
+			continue
+		}
+		assert.Equal(t, "identity_channel=whatsapp&identity_id=CO.1708865504238704", r.Query)
+		assert.NotContains(t, r.Query, "customer_phone")
+	}
+}
+
+func TestGetMyOrders_NoContactEmptyList(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "get_my_orders", nil)
+
+	require.False(t, isErr, text)
+	assert.JSONEq(t, `{"orders":[]}`, text)
+}
+
+func bsuidOrders(backend *fakeBackend) (own, others, staff string) {
+	own, others, staff = uuid.NewString(), uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC()
+	backend.orders = []*fakeOrder{
+		{ID: own, IdentityChannel: "whatsapp", IdentityID: callerUserID, Type: dto.OrderTypeTakeaway, CreatedAt: now, PaymentURL: "https://checkout.wompi.co/l/wl_A",
+			Lines: []dto.OpenBillProductDetail{line("line-1", "Bandeja", 1, dto.CommandStatusCreated)}},
+		{ID: others, IdentityChannel: "whatsapp", IdentityID: otherUserID, Type: dto.OrderTypeTakeaway, CreatedAt: now},
+		{ID: staff, Type: dto.OrderTypeDelivery, CreatedAt: now},
+	}
+	return own, others, staff
+}
+
+func TestCancelMyOrder_OtherUserIDsOrder(t *testing.T) {
+	backend := newFakeBackend(t)
+	_, others, _ := bsuidOrders(backend)
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "cancel_my_order", map[string]any{"order_id": others})
+
+	assert.True(t, isErr)
+	assert.Equal(t, errOrderNotFound.Error(), text)
+	assert.Empty(t, backend.requestsTo(http.MethodDelete, "/api/orders"))
+}
+
+func TestUpdateMyOrder_StaffOrderNotFound(t *testing.T) {
+	backend := newFakeBackend(t)
+	_, _, staff := bsuidOrders(backend)
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": staff, "lines": linesOf("prod-Bandeja")})
+
+	assert.True(t, isErr)
+	assert.Equal(t, errOrderNotFound.Error(), text)
+	assert.Empty(t, backend.requestsTo(http.MethodPut, "/api/orders"))
+}
+
+func TestCancelMyOrder_OwnOrderByUserID(t *testing.T) {
+	backend := newFakeBackend(t)
+	own, _, _ := bsuidOrders(backend)
+	cs := connectCustomer(t, backend, bsuidHeaders)
+
+	text, isErr := call(t, cs, "cancel_my_order", map[string]any{"order_id": own})
+
+	require.False(t, isErr, text)
+	assert.Len(t, backend.requestsTo(http.MethodDelete, "/api/orders/"+own), 1)
 }

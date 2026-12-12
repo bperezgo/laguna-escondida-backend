@@ -16,11 +16,20 @@ const (
 type ReservationSource string
 
 const (
-	ReservationSourceWhatsApp ReservationSource = "whatsapp"
-	ReservationSourcePhone    ReservationSource = "phone"
-	ReservationSourceWalkIn   ReservationSource = "walk_in"
-	ReservationSourceStaff    ReservationSource = "staff"
+	ReservationSourceAgent ReservationSource = "agent"
+	// ReservationSourceLegacyWhatsApp is the pre-channel name of agent; accepted on input for one release.
+	ReservationSourceLegacyWhatsApp ReservationSource = "whatsapp"
+	ReservationSourcePhone          ReservationSource = "phone"
+	ReservationSourceWalkIn         ReservationSource = "walk_in"
+	ReservationSourceStaff          ReservationSource = "staff"
 )
+
+func NormalizeReservationSource(s ReservationSource) ReservationSource {
+	if s == ReservationSourceLegacyWhatsApp {
+		return ReservationSourceAgent
+	}
+	return s
+}
 
 type ReservationCancelledBy string
 
@@ -29,7 +38,7 @@ const (
 	CancelledByStaff    ReservationCancelledBy = "staff"
 )
 
-// ReservationPendingReason names the first auto-confirm rule a WhatsApp request failed.
+// ReservationPendingReason names the first auto-confirm rule an agent request failed.
 type ReservationPendingReason string
 
 const (
@@ -40,7 +49,7 @@ const (
 	PendingReasonDailyCap        ReservationPendingReason = "daily_cap"
 )
 
-// ReservationSettings is the auto-confirm policy for WhatsApp requests. An empty schedule means any time.
+// ReservationSettings is the auto-confirm policy for the agent's requests. An empty schedule means any time.
 type ReservationSettings struct {
 	AutoConfirmEnabled bool            `json:"auto_confirm_enabled"`
 	MaxPartySize       int             `json:"max_party_size"`

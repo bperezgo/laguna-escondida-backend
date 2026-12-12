@@ -131,10 +131,12 @@ function CourierCard({ order, children }: { order: DeliveryOrder; children: Reac
             Abrir mapa
           </a>
         )}
-        {order.customer_phone && (
+        {order.customer_phone ? (
           <a href={telLink(order.customer_phone)} style={{ color: "var(--color-primary)", fontWeight: 600 }}>
             Llamar {order.customer_phone}
           </a>
+        ) : (
+          <span style={{ color: "var(--color-text-secondary)" }}>Sin teléfono</span>
         )}
       </div>
       <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>

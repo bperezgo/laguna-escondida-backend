@@ -95,6 +95,7 @@ func newDeliveryRig(t *testing.T) *deliveryRig {
 		repository.NewProductIngredientRepository(db),
 		zoneRepo,
 		"CO",
+		service.WithContactRecorder(service.NewContactService(repository.NewContactRepository(db), repository.NewReservationRepository(db))),
 	)
 	zones := service.NewDeliveryZoneService(zoneRepo)
 	zone, err := zones.Create(r.ctx, &dto.CreateDeliveryZoneRequest{Name: "Centro", Boundary: json.RawMessage(centroBoundary)})

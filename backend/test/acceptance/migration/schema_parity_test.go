@@ -38,11 +38,16 @@ var edgeTables = []string{
 }
 
 // cloudOnlyConstraints are the differences the edge is allowed: it has no delivery zones, and it
-// never sees a pending organization (box auth reports one as suspended).
+// never sees a pending organization (box auth reports one as suspended), and it never writes the
+// agent contact and origin columns, so their guards stay cloud-only.
 var cloudOnlyConstraints = map[string]bool{
 	"open_bills constraint fk_open_bills_delivery_zone":                  true,
 	"organizations constraint organizations_status_check":                true,
 	"organizations constraint organizations_pending_trial_ends_at_check": true,
+	"open_bills constraint chk_open_bills_reachable":                     true,
+	"open_bills constraint open_bills_contact_id_fkey":                   true,
+	"open_bills constraint open_bills_origin_channel_check":              true,
+	"open_bills index idx_open_bills_contact":                            true,
 }
 
 func TestEdgeCloudSharedSchemaParity(t *testing.T) {

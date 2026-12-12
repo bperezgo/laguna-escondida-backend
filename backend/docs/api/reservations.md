@@ -2,15 +2,15 @@
 
 > **Plan:** in the cloud these routes need the `full` plan; otherwise `403 plan_required`. A suspended organization or an ended trial is refused first. See [Organization access refusals](./auth.md#organization-access-refusals).
 
-Table reservations, from a guest's WhatsApp request or entered by staff. Staff answer requests, and an optional [auto-confirm policy](#auto-confirm-policy) confirms ordinary WhatsApp requests at once. There are no tables or time slots; the only capacity check is the policy's daily guest cap.
+Table reservations, from a guest's request to the agent (on WhatsApp, Instagram, Messenger, TikTok or the web chat) or entered by staff. Staff answer requests, and an optional [auto-confirm policy](#auto-confirm-policy) confirms ordinary agent requests at once. There are no tables or time slots; the only capacity check is the policy's daily guest cap.
 
 **Cloud only.** These routes are not served on the box (edge); every one returns `404` there.
 
 ## Lifecycle
 
 ```
-  whatsapp, policy accepts ---------+
-  whatsapp, otherwise               |
+  agent, policy accepts ------------+
+  agent, otherwise                  |
        |                            v
        v    staff confirm      staff "visited"
  requested -------------> confirmed ----------------> visited
@@ -25,7 +25,7 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
  cancelled (guest/staff)    cancelled (guest/staff)
 ```
 
-- A `whatsapp` reservation starts as `confirmed` when the organization's [auto-confirm policy](#auto-confirm-policy) accepts it, and as `requested` otherwise, with a `pending_reason`. One entered by staff (`phone`, `walk_in`, `staff`) starts as `confirmed`.
+- An `agent` reservation starts as `confirmed` when the organization's [auto-confirm policy](#auto-confirm-policy) accepts it, and as `requested` otherwise, with a `pending_reason`. One entered by staff (`phone`, `walk_in`, `staff`) starts as `confirmed`.
 - Only staff say whether a guest came: "visited" from 60 minutes before `starts_at` (also on a `requested` one, for a walk-in), or "no-show". Nothing moves a reservation to `visited` on its own, and the reservations page flags one still unmarked two hours after its start.
 - Either mark corrects the other: a `visited` reservation can become `no_show`, and a `no_show` one `visited`, at any time.
 - Any other move answers `409 INVALID_RESERVATION_TRANSITION` and changes nothing.
@@ -35,7 +35,7 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 
 | Status      | Meaning                                                 |
 | ----------- | ------------------------------------------------------- |
-| `requested` | Asked for through the WhatsApp agent; waiting for staff |
+| `requested` | Asked for through the agent; waiting for staff |
 | `confirmed` | Staff confirmed it or entered it themselves, or the auto-confirm policy accepted it |
 | `visited`   | Staff marked that the guest came                        |
 | `declined`  | Staff turned the request down                           |
@@ -44,7 +44,7 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 
 | Source     | Who creates it                     | Starts as   |
 | ---------- | ---------------------------------- | ----------- |
-| `whatsapp` | The customer agent                 | `confirmed` or `requested`, as the [policy](#auto-confirm-policy) decides |
+| `agent`    | The customer agent, from any channel | `confirmed` or `requested`, as the [policy](#auto-confirm-policy) decides |
 | `phone`    | Staff, for a booking taken by phone | `confirmed` |
 | `walk_in`  | Staff, for a guest at the door     | `confirmed` |
 | `staff`    | Staff, any other way               | `confirmed` |
@@ -54,7 +54,7 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 | Permission            | Granted to               | Allows                                                    |
 | --------------------- | ------------------------ | --------------------------------------------------------- |
 | `reservations:read`   | admin, manager, agent    | List and read reservations and contacts                   |
-| `reservations:create` | admin, agent             | Create a `whatsapp` request; cancel it for its own guest   |
+| `reservations:create` | admin, agent             | Create an `agent` request; cancel it for its own guest   |
 | `reservations:manage` | admin, manager           | Create a staff reservation; confirm, decline, cancel, visited, no-show |
 
 ## Endpoints
@@ -84,9 +84,9 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 | party_size           | integer | 1–50                                                                     |
 | starts_at            | string  | RFC 3339                                                                 |
 | notes                | string  | Optional                                                                 |
-| source               | string  | `whatsapp`, `phone`, `walk_in` or `staff`                                |
+| source               | string  | `agent`, `phone`, `walk_in` or `staff`                                   |
 | status               | string  | See [statuses](#statuses-and-sources)                                    |
-| pending_reason       | string  | Only on a `whatsapp` reservation created `requested`: the first [policy](#auto-confirm-policy) rule it failed. Set once and kept after staff answer it |
+| pending_reason       | string  | Only on an `agent` reservation created `requested`: the first [policy](#auto-confirm-policy) rule it failed. Set once and kept after staff answer it |
 | decline_reason       | string  | Set when declined with a reason                                          |
 | cancelled_by         | string  | `customer` or `staff`, set when cancelled                                |
 | visited_at           | string  | When it became `visited`                                                 |
@@ -95,10 +95,11 @@ Table reservations, from a guest's WhatsApp request or entered by staff. Staff a
 
 ### Origin
 
-Set from the WhatsApp agent runtime's headers, never by the model, and never changed afterwards.
+Set from the agent runtime's headers, never by the model, and never changed afterwards.
 
 | Field                       | Type   | Description                                         |
 | --------------------------- | ------ | --------------------------------------------------- |
+| channel                     | string | `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`: the channel the guest wrote on. Set on an `agent` reservation only; an agent request without it reads `whatsapp`; a value sent on a staff reservation is ignored |
 | channel_id                  | string | marketing-app channel the guest wrote on (≤128)     |
 | conversation_id             | string | marketing-app conversation (≤128)                   |
 | marketing_contact_id        | string | Encargado's contact id, a canonical lowercase UUID (not the POS `contact_id`) |
@@ -158,10 +159,11 @@ To find every request still waiting for staff, whatever its day, ask for `status
       "name": "Ana",
       "party_size": 6,
       "starts_at": "2026-11-10T01:00:00Z",
-      "source": "whatsapp",
+      "source": "agent",
       "status": "requested",
       "pending_reason": "disabled",
       "origin": {
+        "channel": "whatsapp",
         "channel_id": "ch_1",
         "conversation_id": "conv_9",
         "attribution": { "source": "meta_ctwa", "ad_id": "120210000000001", "clicked_at": "2026-11-08T14:00:00Z" }
@@ -205,7 +207,7 @@ Returns one [reservation](#the-reservation-object).
 POST /api/reservations
 ```
 
-A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` or `requested` as the [auto-confirm policy](#auto-confirm-policy) decides; the policy never refuses one. Any other source needs `reservations:manage` and is stored as `confirmed`. The guest's contact is created or updated in the same transaction.
+An `agent` reservation needs `reservations:create` and is stored `confirmed` or `requested` as the [auto-confirm policy](#auto-confirm-policy) decides; the policy never refuses one. Any other source needs `reservations:manage` and is stored as `confirmed`. The guest's contact is created or updated in the same transaction.
 
 ### Request Body
 
@@ -217,7 +219,7 @@ A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` o
 | party_size     | integer | Yes      | 1–50                                                        |
 | starts_at      | string  | Yes      | RFC 3339 with offset; in the future, at most 60 days ahead  |
 | notes          | string  | No       | At most 500 characters                                      |
-| source         | string  | Yes      | `whatsapp`, `phone`, `walk_in` or `staff`                   |
+| source         | string  | Yes      | `agent`, `phone`, `walk_in` or `staff`. `whatsapp` is still accepted for one release and stored as `agent` |
 | origin         | object  | No       | See [Origin](#origin)                                       |
 
 ### Example Request (staff)
@@ -260,8 +262,8 @@ A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` o
   "name": "Ana",
   "party_size": 4,
   "starts_at": "2026-11-09T12:00:00-05:00",
-  "source": "whatsapp",
-  "origin": { "channel_id": "ch_1", "conversation_id": "conv_9" }
+  "source": "agent",
+  "origin": { "channel": "whatsapp", "channel_id": "ch_1", "conversation_id": "conv_9" }
 }
 ```
 
@@ -275,9 +277,9 @@ A `whatsapp` reservation needs `reservations:create` and is stored `confirmed` o
   "name": "Ana",
   "party_size": 4,
   "starts_at": "2026-11-09T17:00:00Z",
-  "source": "whatsapp",
+  "source": "agent",
   "status": "confirmed",
-  "origin": { "channel_id": "ch_1", "conversation_id": "conv_9" },
+  "origin": { "channel": "whatsapp", "channel_id": "ch_1", "conversation_id": "conv_9" },
   "created_at": "2026-11-08T20:10:40Z",
   "updated_at": "2026-11-08T20:10:40Z"
 }
@@ -287,7 +289,7 @@ The same request for 10 people is stored `"status": "requested"` with `"pending_
 
 ### Guests without a phone
 
-A staff reservation (`phone`, `walk_in`, `staff`) may omit `customer_phone`; each such guest gets a new contact, so two phoneless guests are never merged, and the reservation reads `"contact_phone": null`. A `whatsapp` reservation needs `customer_phone` or a `whatsapp` `customer_identity`: one contact is kept per phone and one per channel and user id, and a later reservation that brings both fills in whichever the contact was missing. Identities are never returned with a reservation.
+A staff reservation (`phone`, `walk_in`, `staff`) may omit `customer_phone`; each such guest gets a new contact, so two phoneless guests are never merged, and the reservation reads `"contact_phone": null`. An `agent` reservation needs `customer_phone` or a `customer_identity` on any channel: one contact is kept per phone and one per channel and user id, and a later reservation that brings both fills in whichever the contact was missing. Identities are never returned with a reservation.
 
 ### Channel identities
 
@@ -301,7 +303,7 @@ A contact holds at most one user id per channel, and an id is only ever matched 
 | `tiktok` | `^[A-Za-z0-9._:-]{1,140}$` | |
 | `web` | `^[A-Za-z0-9._:-]{1,140}$` (the chat widget's session id) | |
 
-Until reservations record the channel apart from their source, a `whatsapp` reservation only takes a `whatsapp` identity; any other answers `400` naming `customer_identity.channel`.
+The reservation's `origin.channel` is the identity's channel, so an `agent` reservation takes an identity from any channel.
 
 ```bash
 curl -X POST "$BASE_URL/reservations" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -328,8 +330,8 @@ curl -X POST "$BASE_URL/reservations" -H "Authorization: Bearer $TOKEN" -H "Cont
 
 | Status | Code               | When                                                         |
 | ------ | ------------------ | ------------------------------------------------------------ |
-| 400    | `VALIDATION_ERROR` | A field is invalid; `field` names it (e.g. `party_size`, `starts_at`, `origin.channel_id`, `customer_identity.channel`, `customer_identity.id`). A `whatsapp` reservation with neither `customer_phone` nor `customer_identity` names `customer_phone` |
-| 403    | —                  | `whatsapp` without `reservations:create`, or another source without `reservations:manage` |
+| 400    | `VALIDATION_ERROR` | A field is invalid; `field` names it (e.g. `party_size`, `starts_at`, `origin.channel_id`, `customer_identity.channel`, `customer_identity.id`). An `agent` reservation with neither `customer_phone` nor `customer_identity` names `customer_phone` |
+| 403    | —                  | `agent` without `reservations:create`, or another source without `reservations:manage` |
 
 ```json
 { "error": "invalid party_size: must be between 1 and 50", "code": "VALIDATION_ERROR", "field": "party_size" }
@@ -339,9 +341,9 @@ curl -X POST "$BASE_URL/reservations" -H "Authorization: Bearer $TOKEN" -H "Cont
 
 ## Auto-confirm policy
 
-Each organization's `reservations` settings decide whether a `whatsapp` request is confirmed at once. They are set through [`PATCH /api/organization/settings`](./organization-settings.md#reservations), and are off by default. Staff reservations ignore the policy.
+Each organization's `reservations` settings decide whether an `agent` request is confirmed at once. They are set through [`PATCH /api/organization/settings`](./organization-settings.md#reservations), and are off by default. Staff reservations ignore the policy.
 
-A `whatsapp` request is stored `confirmed` when every rule below holds. Otherwise it is stored `requested`, with `pending_reason` set to the first rule that failed, checked in this order:
+An `agent` request is stored `confirmed` when every rule below holds. Otherwise it is stored `requested`, with `pending_reason` set to the first rule that failed, checked in this order:
 
 | `pending_reason`   | The rule that held for a confirmation |
 | ------------------ | ------------------------------------- |
@@ -379,7 +381,7 @@ Each returns the updated [reservation](#the-reservation-object).
 
 **Cancel** with `reservations:manage` cancels as staff (`cancelled_by: "staff"`). Without it, the body's `customer_phone`, or else its `customer_identity` (channel and id together), must own the reservation (an empty value never matches, so a phoneless staff reservation cannot be cancelled this way), which must be `requested` or `confirmed` and not started; anything else answers `404 RESERVATION_NOT_FOUND`, the same as an unknown id, and changes nothing.
 
-A WhatsApp reservation's confirm, decline and cancel each send an event to marketing-app, which messages the guest (see [marketing events](marketing-events.md)). A change made once `starts_at` has come sends nothing: the guest is not told about a booking already over. Visited and no-show send `reservation.visited` and `reservation.no_show` whenever they are marked.
+An agent reservation's confirm, decline and cancel each send an event to marketing-app, which messages the guest (see [marketing events](marketing-events.md)). A change made once `starts_at` has come sends nothing: the guest is not told about a booking already over. Visited and no-show send `reservation.visited` and `reservation.no_show` whenever they are marked.
 
 ### Example Request (decline)
 
@@ -397,10 +399,10 @@ A WhatsApp reservation's confirm, decline and cancel each send an event to marke
   "name": "Ana",
   "party_size": 6,
   "starts_at": "2026-11-10T01:00:00Z",
-  "source": "whatsapp",
+  "source": "agent",
   "status": "declined",
   "decline_reason": "Fully booked",
-  "origin": { "channel_id": "ch_1", "conversation_id": "conv_9" },
+  "origin": { "channel": "whatsapp", "channel_id": "ch_1", "conversation_id": "conv_9" },
   "created_at": "2026-11-08T20:10:40Z",
   "updated_at": "2026-11-08T20:31:02Z"
 }
@@ -433,7 +435,7 @@ GET /api/sse/reservations
 Accept: text/event-stream
 ```
 
-A [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) stream for staff screens. Each time a reservation of the caller's organization is created or changes status (staff actions, the guest's WhatsApp request or cancellation), the stream sends a `reservation` event whose data is the whole [reservation](#the-reservation-object). Nothing is sent for other organizations.
+A [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) stream for staff screens. Each time a reservation of the caller's organization is created or changes status (staff actions, the guest's request or cancellation), the stream sends a `reservation` event whose data is the whole [reservation](#the-reservation-object). Nothing is sent for other organizations.
 
 The stream opens with a `: connected` comment and sends a `: heartbeat` comment every 15 seconds. It does not replay changes: a screen loads the day with `GET /api/reservations` each time it (re)connects, then applies events by `id`. Delivery is best effort; a screen too slow to read is skipped.
 
@@ -445,7 +447,7 @@ Needs `reservations:manage` (admin, manager). The agent role, which can read res
 : connected
 
 event: reservation
-data: {"id":"019a5e1d-0c44-7a8e-b7d2-91f0a6c3e5b2","contact_id":"019a5e1d-0c43-7d15-8e6a-c2b7f4a19d03","contact_phone":"+573005551234","name":"Ana","party_size":6,"starts_at":"2026-11-10T01:00:00Z","source":"whatsapp","status":"requested","origin":{"channel_id":"ch_1","conversation_id":"conv_9"},"created_at":"2026-11-09T20:10:40Z","updated_at":"2026-11-09T20:10:40Z"}
+data: {"id":"019a5e1d-0c44-7a8e-b7d2-91f0a6c3e5b2","contact_id":"019a5e1d-0c43-7d15-8e6a-c2b7f4a19d03","contact_phone":"+573005551234","name":"Ana","party_size":6,"starts_at":"2026-11-10T01:00:00Z","source":"whatsapp","status":"requested","origin":{"channel":"whatsapp","channel_id":"ch_1","conversation_id":"conv_9"},"created_at":"2026-11-09T20:10:40Z","updated_at":"2026-11-09T20:10:40Z"}
 
 : heartbeat
 ```

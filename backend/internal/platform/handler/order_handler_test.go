@@ -213,3 +213,64 @@ func TestOrderHandler_Create_ProductNotAvailableToAgent422(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.JSONEq(t, `{"error":"A product in the order is not offered for takeaway or delivery","code":"PRODUCT_NOT_AVAILABLE_TO_AGENT"}`, rec.Body.String())
 }
+
+func listRouter(t *testing.T) (*gin.Engine, *mocks.MockOpenBillRepository) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	repo := mocks.NewMockOpenBillRepository(t)
+	orderService := service.NewOrderService(repo, nil, nil, nil, dto.PendingInvoiceStatusPending, nil, nil, nil, nil, dto.SyncIdentity{}, nil, nil, "CO")
+	handler := NewOrderHandler(orderService, nil)
+	router := gin.New()
+	router.GET("/api/orders", handler.GetAllActiveOpenBillsHandler)
+	router.GET("/api/orders/closed", handler.GetClosedOpenBillsTodayHandler)
+	return router, repo
+}
+
+func getList(router *gin.Engine, target string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	return rec
+}
+
+func fieldOf(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	return body["field"]
+}
+
+func TestOrderHandler_List_BlankFilter(t *testing.T) {
+	tests := []struct{ query, field string }{
+		{"customer_phone=", "customer_phone"},
+		{"identity_channel=whatsapp&identity_id=", "identity_id"},
+		{"identity_id=", "identity_id"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.query, func(t *testing.T) {
+			router, _ := listRouter(t)
+
+			rec := getList(router, "/api/orders?"+tc.query)
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Equal(t, tc.field, fieldOf(t, rec))
+		})
+	}
+}
+
+func TestOrderHandler_List_IdentityWithoutChannel(t *testing.T) {
+	router, _ := listRouter(t)
+
+	rec := getList(router, "/api/orders?identity_id=CO.1708865504238704")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, "identity_channel", fieldOf(t, rec))
+}
+
+func TestOrderHandler_ListClosed_BlankFilter(t *testing.T) {
+	router, _ := listRouter(t)
+
+	rec := getList(router, "/api/orders/closed?customer_phone=")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, "customer_phone", fieldOf(t, rec))
+}

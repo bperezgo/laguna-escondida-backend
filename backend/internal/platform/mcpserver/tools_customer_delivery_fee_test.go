@@ -74,7 +74,7 @@ func TestCreateDeliveryOrder_ReturnsTheFeeInTheTotal(t *testing.T) {
 		order.DeliveryFee = feePtr(5000)
 		backend.writeJSON(w, http.StatusCreated, order)
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234", customerLocationHeader: insidePin})
 
 	text, isErr := call(t, cs, "create_delivery_order", deliveryArgs())
 
@@ -117,7 +117,7 @@ func TestGetMyOrders_ADeliveryShowsItsFee(t *testing.T) {
 		backend.writeJSON(w, http.StatusOK, detail)
 		return true
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 

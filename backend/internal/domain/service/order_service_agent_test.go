@@ -38,7 +38,7 @@ func TestOrderService_CreateOrder_AgentTakesOnlyTakeawayAndDelivery(t *testing.T
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newDeliveryOrderFixture(t)
+			f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
 			if tt.zones {
 				f.zones.EXPECT().ListActive(mock.Anything).Return([]*dto.DeliveryZone{centroZone()}, nil).Once()
 			}

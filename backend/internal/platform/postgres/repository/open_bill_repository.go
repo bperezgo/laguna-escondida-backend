@@ -43,6 +43,7 @@ type openBillModel struct {
 	DeliveryLat        *decimal.Decimal `gorm:"type:numeric(9,6)"`
 	DeliveryLng        *decimal.Decimal `gorm:"type:numeric(9,6)"`
 	DeliveryZoneID     *string          `gorm:"type:uuid"`
+	ContactID          *string          `gorm:"column:contact_id;type:uuid"`
 	DeliveryFeeColumns
 	OriginColumns
 }
@@ -69,6 +70,8 @@ func newDeliveryFeeColumns(f dto.OrderFulfillment) DeliveryFeeColumns {
 type OriginColumns struct {
 	ChannelID               *string    `gorm:"column:channel_id"`
 	ConversationID          *string    `gorm:"column:conversation_id"`
+	OriginChannel           *string    `gorm:"column:origin_channel"`
+	OriginUserID            *string    `gorm:"column:origin_user_id"`
 	MarketingContactID      *string    `gorm:"column:marketing_contact_id"`
 	AttributionSource       *string    `gorm:"column:attribution_source"`
 	AttributionAdID         *string    `gorm:"column:attribution_ad_id"`
@@ -81,7 +84,10 @@ func newOriginColumns(origin *dto.Origin) OriginColumns {
 	if origin == nil {
 		return OriginColumns{}
 	}
-	columns := OriginColumns{ChannelID: origin.ChannelID, ConversationID: origin.ConversationID, MarketingContactID: origin.MarketingContactID}
+	columns := OriginColumns{
+		ChannelID: origin.ChannelID, ConversationID: origin.ConversationID, MarketingContactID: origin.MarketingContactID,
+		OriginChannel: origin.Channel, OriginUserID: origin.UserID,
+	}
 	if a := origin.Attribution; a != nil {
 		columns.AttributionSource, columns.AttributionAdID, columns.AttributionClickedAt = a.Source, a.AdID, a.ClickedAt
 		columns.AttributionCampaignID, columns.AttributionCampaignName = a.CampaignID, a.CampaignName
@@ -98,10 +104,14 @@ func (c OriginColumns) toDTO() *dto.Origin {
 		attribution.CampaignID == nil && attribution.CampaignName == nil {
 		attribution = nil
 	}
-	if c.ChannelID == nil && c.ConversationID == nil && c.MarketingContactID == nil && attribution == nil {
+	if c.ChannelID == nil && c.ConversationID == nil && c.MarketingContactID == nil && c.OriginChannel == nil &&
+		c.OriginUserID == nil && attribution == nil {
 		return nil
 	}
-	return &dto.Origin{ChannelID: c.ChannelID, ConversationID: c.ConversationID, MarketingContactID: c.MarketingContactID, Attribution: attribution}
+	return &dto.Origin{
+		ChannelID: c.ChannelID, ConversationID: c.ConversationID, MarketingContactID: c.MarketingContactID,
+		Channel: c.OriginChannel, UserID: c.OriginUserID, Attribution: attribution,
+	}
 }
 
 func (openBillModel) TableName() string {
@@ -147,12 +157,15 @@ const fulfillmentColumns = `
 			open_bills.delivery_lat,
 			open_bills.delivery_lng,
 			open_bills.delivery_zone_id,
+			open_bills.contact_id,
 			open_bills.delivery_fee,
 			open_bills.delivery_fee_base,
 			open_bills.delivery_fee_ico,
 			open_bills.delivery_fee_ico_rate,
 			open_bills.channel_id,
 			open_bills.conversation_id,
+			open_bills.origin_channel,
+			open_bills.origin_user_id,
 			open_bills.marketing_contact_id,
 			open_bills.attribution_source,
 			open_bills.attribution_ad_id,
@@ -174,6 +187,7 @@ type fulfillmentRow struct {
 	DeliveryLat            *decimal.Decimal
 	DeliveryLng            *decimal.Decimal
 	DeliveryZoneID         *string
+	ContactID              *string
 	VoidReason             *string
 	PaymentStrategy        *string
 	PaymentExpiresAt       *time.Time
@@ -191,6 +205,7 @@ func (f fulfillmentRow) toDTO() dto.OrderFulfillment {
 		DeliveryLat:     f.DeliveryLat,
 		DeliveryLng:     f.DeliveryLng,
 		DeliveryZoneID:  f.DeliveryZoneID,
+		ContactID:       f.ContactID,
 		DeliveryFee:     f.DeliveryFee,
 		DeliveryFeeBase: f.DeliveryFeeBase,
 		DeliveryFeeICO:  f.DeliveryFeeICO,
@@ -214,6 +229,11 @@ func applyOrderListFilter(query *gorm.DB, filter dto.OrderListFilter) *gorm.DB {
 	}
 	if filter.CustomerPhone != "" {
 		query = query.Where("open_bills.customer_phone = ?", filter.CustomerPhone)
+	}
+	if filter.Identity != nil {
+		query = query.Where(`EXISTS (SELECT 1 FROM contact_identities ci
+			WHERE ci.contact_id = open_bills.contact_id AND ci.organization_id = open_bills.organization_id
+			AND ci.channel = ? AND ci.external_id = ?)`, filter.Identity.Channel, filter.Identity.ID)
 	}
 	return query
 }
@@ -473,6 +493,7 @@ func (r *OpenBillRepository) Create(ctx context.Context, aggregate *openBill.Agg
 			DeliveryLat:        fulfillment.DeliveryLat,
 			DeliveryLng:        fulfillment.DeliveryLng,
 			DeliveryZoneID:     fulfillment.DeliveryZoneID,
+			ContactID:          fulfillment.ContactID,
 			DeliveryFeeColumns: newDeliveryFeeColumns(fulfillment),
 			OriginColumns:      newOriginColumns(fulfillment.Origin),
 		}

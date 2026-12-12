@@ -44,7 +44,7 @@ func (h *ReservationHandler) GetHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// CreateHandler: the route lets reservations:create or :manage through; a WhatsApp request needs
+// CreateHandler: the route lets reservations:create or :manage through; an agent request needs
 // the first, and a staff-entered (confirmed) reservation the second.
 func (h *ReservationHandler) CreateHandler(c *gin.Context) {
 	var req dto.CreateReservationRequest
@@ -52,8 +52,9 @@ func (h *ReservationHandler) CreateHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
+	req.Source = dto.NormalizeReservationSource(req.Source)
 	required := permissions.ReservationsManage
-	if req.Source == dto.ReservationSourceWhatsApp {
+	if req.Source == dto.ReservationSourceAgent {
 		required = permissions.ReservationsCreate
 	}
 	if !permissions.HasPermission(callerRoles(c), required) {

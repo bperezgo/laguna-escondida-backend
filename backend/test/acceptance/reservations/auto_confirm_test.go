@@ -33,7 +33,7 @@ func (c *cloud) staffReservationFor(r *restaurant, partySize int, startsAt strin
 
 func agentBody(partySize int, startsAt string) map[string]any {
 	return map[string]any{
-		"customer_phone": "573005551234", "name": "Ana", "party_size": partySize, "starts_at": startsAt, "source": "whatsapp",
+		"customer_phone": "573005551234", "name": "Ana", "party_size": partySize, "starts_at": startsAt, "source": "agent",
 		"origin": map[string]any{"channel_id": "ch_1", "conversation_id": "conv_9"},
 	}
 }

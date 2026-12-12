@@ -3,7 +3,7 @@ export type NotificationChannelType = "discord";
 export type NotificationEvent = "order.created" | "order.paid" | "reservation.requested" | "reservation.confirmed";
 
 export type NotificationOrderType = "dine_in" | "takeaway" | "delivery";
-export type NotificationReservationSource = "whatsapp" | "phone" | "walk_in" | "staff";
+export type NotificationReservationSource = "agent" | "phone" | "walk_in" | "staff";
 export type NotificationConfirmedBy = "staff" | "auto";
 
 /** Never carries the webhook: the backend returns `…` plus its last 4 characters. */

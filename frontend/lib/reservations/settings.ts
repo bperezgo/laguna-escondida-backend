@@ -130,7 +130,7 @@ export function describeNotice(minutes: number): string {
 /** One line for staff: what the agent confirms on its own right now. */
 export function describePolicy(settings: ReservationSettings): string {
   if (!settings.auto_confirm_enabled) {
-    return "Apagada: toda reserva por WhatsApp espera a que el equipo la confirme.";
+    return "Apagada: toda reserva del agente espera a que el equipo la confirme.";
   }
   const hours = settings.schedule.length === 0 ? "a cualquier hora" : "dentro del horario de abajo";
   return (

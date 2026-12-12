@@ -29,6 +29,9 @@ type Fulfillment struct {
 	deliveryZoneID  *string
 	deliveryFee     *dto.DeliveryFeeAmounts
 	origin          *dto.Origin
+	// customerIdentity only travels from create to the contact touch; it is not stored on the order.
+	customerIdentity *dto.ChannelIdentity
+	contactID        *string
 }
 
 func DineInFulfillment() Fulfillment {
@@ -37,7 +40,7 @@ func DineInFulfillment() Fulfillment {
 
 // NewFulfillment validates a create request's type, contact and location. The delivery zone
 // and its fee are resolved afterwards by the caller (InZone), since they need the active zones.
-func NewFulfillment(req dto.OrderContactRequest, homeRegion string) (Fulfillment, error) {
+func NewFulfillment(req dto.OrderContactRequest, homeRegion string, agent bool) (Fulfillment, error) {
 	orderType := req.OrderType
 	if orderType == "" {
 		orderType = dto.OrderTypeDineIn
@@ -59,7 +62,17 @@ func NewFulfillment(req dto.OrderContactRequest, homeRegion string) (Fulfillment
 		}
 		value := normalized.Value()
 		f.customerPhone = &value
-	} else if orderType.IsHeldUntilPaid() {
+	}
+
+	if agent && req.CustomerIdentity != nil && (strings.TrimSpace(req.CustomerIdentity.Channel) != "" || strings.TrimSpace(req.CustomerIdentity.ID) != "") {
+		identity, err := shared.NewChannelIdentity(req.CustomerIdentity.Channel, req.CustomerIdentity.ID)
+		if err != nil {
+			return Fulfillment{}, err
+		}
+		f.customerIdentity = &identity
+	}
+
+	if orderType.IsHeldUntilPaid() && f.customerPhone == nil && f.customerIdentity == nil {
 		return Fulfillment{}, openBillError.NewMissingOrderFieldError("customer_phone")
 	}
 
@@ -119,6 +132,7 @@ func RestoreFulfillment(f dto.OrderFulfillment) Fulfillment {
 		deliveryZoneID:  f.DeliveryZoneID,
 		deliveryFee:     restoreFee(f),
 		origin:          f.Origin,
+		contactID:       f.ContactID,
 	}
 }
 
@@ -141,7 +155,8 @@ func restoreFee(f dto.OrderFulfillment) *dto.DeliveryFeeAmounts {
 
 // WithOrigin records where an agent order came from; an empty origin is no origin.
 func (f Fulfillment) WithOrigin(origin dto.Origin) Fulfillment {
-	if origin.ChannelID == nil && origin.ConversationID == nil && origin.MarketingContactID == nil && origin.Attribution == nil {
+	if origin.ChannelID == nil && origin.ConversationID == nil && origin.MarketingContactID == nil && origin.Attribution == nil &&
+		origin.Channel == nil && origin.UserID == nil {
 		f.origin = nil
 		return f
 	}
@@ -162,6 +177,11 @@ func (f Fulfillment) DeliveryFee() decimal.Decimal {
 		return decimal.Zero
 	}
 	return f.deliveryFee.DeliveryFee
+}
+
+// CustomerIdentity is the agent caller's channel user id, nil when there is none.
+func (f Fulfillment) CustomerIdentity() *dto.ChannelIdentity {
+	return f.customerIdentity
 }
 
 func (f Fulfillment) OrderType() dto.OrderType {
@@ -189,6 +209,7 @@ func (f Fulfillment) ToDTO() dto.OrderFulfillment {
 		DeliveryLat:     f.deliveryLat,
 		DeliveryLng:     f.deliveryLng,
 		DeliveryZoneID:  f.deliveryZoneID,
+		ContactID:       f.contactID,
 		Origin:          f.origin,
 	}
 	if f.deliveryFee != nil {

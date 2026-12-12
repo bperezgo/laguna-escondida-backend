@@ -181,7 +181,7 @@ services:
   # The WhatsApp agent's tools (menu, delivery orders). It holds no identity: each caller
   # sends its organization's key as `Authorization: Bearer lgk_…` (issue one with
   # POST /api/platform/organizations/:id/api-keys, see docs/api/api-keys.md), plus the
-  # X-Customer-Phone / X-Customer-Location headers. Keys are cloud-only, so it targets the cloud.
+  # X-Customer-Channel / X-Customer-Phone / X-Customer-Location headers. Keys are cloud-only, so it targets the cloud.
   mcp:
     build:
       context: .

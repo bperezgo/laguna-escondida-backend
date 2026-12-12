@@ -160,6 +160,9 @@ type seededOrder struct {
 	lineStatus  []dto.CommandStatus
 	channelID   *string
 	createdByID string
+	// phoneless leaves customer_phone empty and links a contact instead, as an agent order does.
+	phoneless     bool
+	originChannel *string
 }
 
 // seedOrder writes an order straight to the tables, as the order service would leave it.
@@ -182,12 +185,22 @@ func (r *restaurant) seedOrder(o seededOrder) string {
 		la, ln := decimal.RequireFromString("4.711000"), decimal.RequireFromString("-74.072100")
 		address, lat, lng = &a, &la, &ln
 	}
+	var phone, contactID *string
+	if o.phoneless {
+		cid := uuid.NewString()
+		require.NoError(r.t, cloudDB.Exec(`INSERT INTO contacts (id, organization_id, first_seen_at, last_seen_at) VALUES (?, ?, now(), now())`,
+			cid, r.orgID).Error)
+		contactID = &cid
+	} else {
+		p := "+573005551234"
+		phone = &p
+	}
 	require.NoError(r.t, cloudDB.Exec(`INSERT INTO open_bills (id, organization_id, temporal_identifier, total_amount, status,
 		created_by, created_at, updated_at, deleted_at, paid_at, order_type, customer_name, customer_phone,
-		delivery_address, delivery_lat, delivery_lng, channel_id)
-		VALUES (?, ?, ?, 45000, 'created', ?, ?, ?, ?, ?, ?, 'Ana', '+573005551234', ?, ?, ?, ?)`,
-		id, r.orgID, uuid.NewString(), createdBy, now, now, deletedAt, o.paidAt, string(o.orderType),
-		address, lat, lng, o.channelID).Error)
+		delivery_address, delivery_lat, delivery_lng, channel_id, contact_id, origin_channel)
+		VALUES (?, ?, ?, 45000, 'created', ?, ?, ?, ?, ?, ?, 'Ana', ?, ?, ?, ?, ?, ?, ?)`,
+		id, r.orgID, uuid.NewString(), createdBy, now, now, deletedAt, o.paidAt, string(o.orderType), phone,
+		address, lat, lng, o.channelID, contactID, o.originChannel).Error)
 	for _, status := range o.lineStatus {
 		require.NoError(r.t, cloudDB.Exec(`INSERT INTO open_bills_products (id, organization_id, open_bill_id, product_id,
 			quantity, status, priority, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 2, ?, 1, ?, ?, ?)`,

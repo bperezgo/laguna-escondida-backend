@@ -77,7 +77,7 @@ func TestGetSideDishOptions_DescriptionKeepsTheAgentToTheDefaults(t *testing.T) 
 func TestCreateDeliveryOrder_ATilapiaWithFries(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.slots[tilapia] = tilapiaSlots()
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
 		"order_type": "takeaway",
@@ -103,7 +103,7 @@ func TestCreateDeliveryOrder_TwoSidesInOneSlotIsRefused(t *testing.T) {
 			"error": `invalid plate choice: the "Acompañante" slot of Tilapia takes one choice`,
 		})
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
 		"order_type": "takeaway",
@@ -118,7 +118,7 @@ func TestUpdateMyOrder_SendsChoices(t *testing.T) {
 	backend := newFakeBackend(t)
 	own, _, _ := ordersOfTwoCustomers(backend)
 	backend.slots["prod-Bandeja"] = tilapiaSlots()
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "update_my_order", map[string]any{"order_id": own, "lines": []map[string]any{
 		{"product_id": "prod-Bandeja", "quantity": 1, "choices": []string{"arroz-coco", "canasta-extra"}},
@@ -143,7 +143,7 @@ func TestGetMyOrders_ShowsLineChoices(t *testing.T) {
 			o.Lines[0].Choices = []dto.LineChoice{{SlotName: "Acompañante", ChoiceName: "Papas"}}
 		}
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 

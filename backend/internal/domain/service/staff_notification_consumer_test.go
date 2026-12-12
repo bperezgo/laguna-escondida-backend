@@ -176,7 +176,7 @@ func TestStaffNotificationConsumer_Handle_ReservationOverPartyLimit(t *testing.T
 	event := storedEvent(t, dto.DomainEventReservationRequested, dto.ReservationRequested{
 		DomainEventMeta: dto.DomainEventMeta{ID: "evt-1", Subject: "res-1", Time: crmAt(t, 8, 15, 0)},
 		GuestName:       "Luis", GuestPhone: "300", PartySize: 10, StartsAt: crmAt(t, 14, 20, 30),
-		Source: dto.ReservationSourceWhatsApp, PendingReason: &reason,
+		Source: dto.ReservationSourceAgent, PendingReason: &reason,
 	})
 
 	require.NoError(t, f.consumer.Handle(f.ctx, event))
@@ -186,7 +186,7 @@ func TestStaffNotificationConsumer_Handle_ReservationOverPartyLimit(t *testing.T
 	assert.Equal(t, "Luis", fieldValue(t, m, "Huésped"))
 	assert.Equal(t, "10", fieldValue(t, m, "Personas"))
 	assert.Equal(t, "14/11/2026 20:30", fieldValue(t, m, "Fecha y hora"))
-	assert.Equal(t, "WhatsApp", fieldValue(t, m, "Origen"))
+	assert.Equal(t, "Agente · WhatsApp", fieldValue(t, m, "Origen"))
 	assert.Equal(t, "El grupo supera el límite de personas", fieldValue(t, m, "Motivo"))
 }
 
@@ -204,7 +204,7 @@ func TestStaffNotificationConsumer_Handle_ConfirmedReservationHasNoReason(t *tes
 	}).Once()
 	event := storedEvent(t, dto.DomainEventReservationConfirmed, dto.ReservationConfirmed{
 		DomainEventMeta: dto.DomainEventMeta{ID: "evt-1", Subject: "res-1", Time: crmAt(t, 8, 15, 0)},
-		GuestName:       "Luis", PartySize: 4, StartsAt: crmAt(t, 9, 19, 0), Source: dto.ReservationSourceWhatsApp, ConfirmedBy: dto.ConfirmedByAuto,
+		GuestName:       "Luis", PartySize: 4, StartsAt: crmAt(t, 9, 19, 0), Source: dto.ReservationSourceAgent, ConfirmedBy: dto.ConfirmedByAuto,
 	})
 
 	require.NoError(t, f.consumer.Handle(f.ctx, event))
@@ -343,4 +343,82 @@ func TestFormatMoney(t *testing.T) {
 			assert.Equal(t, tt.want, formatMoney(decimal.RequireFromString(tt.in), "COP"))
 		})
 	}
+}
+
+func reservationRequestedWithChannel(t *testing.T, channel string) dto.StoredEvent {
+	return storedEvent(t, dto.DomainEventReservationRequested, dto.ReservationRequested{
+		DomainEventMeta: dto.DomainEventMeta{ID: "evt-1", Subject: "res-1", Time: crmAt(t, 8, 15, 0)},
+		GuestName:       "Luis", PartySize: 4, StartsAt: crmAt(t, 14, 20, 30), Source: dto.ReservationSourceAgent, Channel: &channel,
+	})
+}
+
+func handleReservationRequested(t *testing.T, sources []dto.ReservationSource, channel string) []*dto.StaffNotification {
+	f := newStaffConsumerFixture(t)
+	f.org(t)
+	f.rules.EXPECT().ListEnabledForEvent(mock.Anything, dto.NotificationEventReservationRequested).Return([]*dto.RuleWithChannel{
+		ruleWith("r1", "c1", "", dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: sources}, true),
+	}, nil).Once()
+	var rows []*dto.StaffNotification
+	f.notifications.EXPECT().Insert(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n *dto.StaffNotification) (bool, error) {
+		rows = append(rows, n)
+		return true, nil
+	}).Maybe()
+	require.NoError(t, f.consumer.Handle(f.ctx, reservationRequestedWithChannel(t, channel)))
+	return rows
+}
+
+func TestStaffNotificationConsumer_InstagramReservationMatchesAgentRule(t *testing.T) {
+	rows := handleReservationRequested(t, []dto.ReservationSource{dto.ReservationSourceAgent}, "instagram")
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Agente · Instagram", fieldValue(t, rows[0].Message, "Origen"))
+}
+
+func TestStaffNotificationConsumer_LegacyRuleMatchesMessengerReservation(t *testing.T) {
+	rows := handleReservationRequested(t, []dto.ReservationSource{dto.NormalizeReservationSource(dto.ReservationSourceLegacyWhatsApp)}, "messenger")
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Agente · Messenger", fieldValue(t, rows[0].Message, "Origen"))
+}
+
+func TestStaffNotificationConsumer_AutoConfirmedAgentReservation(t *testing.T) {
+	f := newStaffConsumerFixture(t)
+	f.org(t)
+	f.rules.EXPECT().ListEnabledForEvent(mock.Anything, dto.NotificationEventReservationConfirmed).Return([]*dto.RuleWithChannel{
+		ruleWith("r1", "c1", "", dto.NotificationEventReservationConfirmed, dto.NotificationConditions{
+			Sources: []dto.ReservationSource{dto.ReservationSourceAgent}, ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto},
+		}, true),
+	}, nil).Once()
+	var rows []*dto.StaffNotification
+	f.notifications.EXPECT().Insert(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, n *dto.StaffNotification) (bool, error) {
+		rows = append(rows, n)
+		return true, nil
+	}).Once()
+	channel := "tiktok"
+	event := storedEvent(t, dto.DomainEventReservationConfirmed, dto.ReservationConfirmed{
+		DomainEventMeta: dto.DomainEventMeta{ID: "evt-1", Subject: "res-1", Time: crmAt(t, 8, 15, 0)},
+		GuestName:       "Luis", PartySize: 4, StartsAt: crmAt(t, 9, 19, 0), Source: dto.ReservationSourceAgent, ConfirmedBy: dto.ConfirmedByAuto, Channel: &channel,
+	})
+
+	require.NoError(t, f.consumer.Handle(f.ctx, event))
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Agente · TikTok", fieldValue(t, rows[0].Message, "Origen"))
+}
+
+func TestStaffNotificationMessages_AgentReservationLabel(t *testing.T) {
+	whatsapp := "whatsapp"
+	assert.Equal(t, "Agente · WhatsApp", sourceLabel(dto.ReservationSourceAgent, &whatsapp))
+	assert.Equal(t, "Agente · WhatsApp", sourceLabel(dto.ReservationSourceAgent, nil))
+	assert.Equal(t, "Teléfono", sourceLabel(dto.ReservationSourcePhone, &whatsapp))
+}
+
+func TestStaffNotificationMessages_PaidAgentOrderWithoutPhone(t *testing.T) {
+	instagram := "instagram"
+	m := buildOrderMessage("Pedido pagado", staffOrderFacts{
+		subjectID: "order-abc123", orderType: dto.OrderTypeTakeaway, total: decimal.NewFromInt(45000), channel: &instagram,
+	}, "COP", crmAt(t, 8, 20, 0), crmAt(t, 8, 20, 0).Location())
+
+	assert.Equal(t, "Sin teléfono", fieldValue(t, m, "Teléfono"))
+	assert.Equal(t, "Agente · Instagram", fieldValue(t, m, "Origen"))
 }

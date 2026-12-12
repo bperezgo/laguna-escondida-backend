@@ -65,19 +65,6 @@ func headerValue(req *mcp.CallToolRequest, name string) string {
 	return strings.TrimSpace(req.Extra.Header.Get(name))
 }
 
-// customerPhone reads the channel's verified sender, always international (e.g. 573005551234).
-func customerPhone(req *mcp.CallToolRequest) (string, error) {
-	raw := headerValue(req, customerPhoneHeader)
-	if raw == "" {
-		return "", fmt.Errorf("the customer phone is missing: the channel did not send %s", customerPhoneHeader)
-	}
-	phone, err := shared.NewInternationalPhone(raw)
-	if err != nil {
-		return "", fmt.Errorf("the customer phone in %s is not a valid international number", customerPhoneHeader)
-	}
-	return phone.Value(), nil
-}
-
 // customerIdentity reads the identity headers for the reservation tools. Only WhatsApp verifies a phone,
 // so from any other channel a phone header is refused: a web visitor could type anyone's number.
 func customerIdentity(req *mcp.CallToolRequest) (dto.CustomerIdentity, error) {
@@ -88,7 +75,10 @@ func customerIdentity(req *mcp.CallToolRequest) (dto.CustomerIdentity, error) {
 	if userID != "" && channel == "" {
 		return who, fmt.Errorf("the customer user id in %s needs its channel in %s", customerUserIDHeader, customerChannelHeader)
 	}
-	if rawPhone != "" && channel != "" && channel != dto.ChannelWhatsApp {
+	if rawPhone != "" && channel == "" {
+		return who, fmt.Errorf("the customer phone in %s needs its channel in %s", customerPhoneHeader, customerChannelHeader)
+	}
+	if rawPhone != "" && channel != dto.ChannelWhatsApp {
 		return who, fmt.Errorf("%s is only accepted from WhatsApp, which verifies the number; %s is %q", customerPhoneHeader, customerChannelHeader, channel)
 	}
 	if rawPhone != "" {
@@ -156,10 +146,10 @@ func customerOrigin(req *mcp.CallToolRequest) *dto.OriginRequest {
 		attribution = nil
 	}
 	origin := &dto.OriginRequest{
-		ChannelID: optional(channelIDHeader), ConversationID: optional(conversationIDHeader),
+		ChannelID: optional(channelIDHeader), ConversationID: optional(conversationIDHeader), Channel: optional(customerChannelHeader),
 		MarketingContactID: optional(contactIDHeader), Attribution: attribution,
 	}
-	if origin.ChannelID == nil && origin.ConversationID == nil && origin.MarketingContactID == nil && origin.Attribution == nil {
+	if origin.ChannelID == nil && origin.ConversationID == nil && origin.Channel == nil && origin.MarketingContactID == nil && origin.Attribution == nil {
 		return nil
 	}
 	return origin
@@ -520,8 +510,16 @@ func isExpired(voidReason *string) bool {
 	return voidReason != nil && *voidReason == dto.VoidReasonPaymentExpired
 }
 
-func (c *Client) ordersOfPhone(ctx context.Context, path, phone string) ([]*dto.OpenBillWithCreator, error) {
-	body, err := c.Get(ctx, path, query("customer_phone", phone))
+// ordersOf refuses an empty identity before any request: a blank filter would list every guest's orders.
+func (c *Client) ordersOf(ctx context.Context, path string, who dto.CustomerIdentity) ([]*dto.OpenBillWithCreator, error) {
+	if who.Empty() {
+		return nil, errors.New("the customer identity is missing")
+	}
+	params := query("customer_phone", who.Phone)
+	if who.Phone == "" {
+		params = query("identity_channel", who.Identity.Channel, "identity_id", who.Identity.ID)
+	}
+	body, err := c.Get(ctx, path, params)
 	if err != nil {
 		return nil, err
 	}
@@ -533,8 +531,8 @@ func (c *Client) ordersOfPhone(ctx context.Context, path, phone string) ([]*dto.
 }
 
 // ownsUnpaidOrder: only the active list counts, so a paid or voided order is "not found".
-func (c *Client) ownsUnpaidOrder(ctx context.Context, phone, orderID string) (bool, error) {
-	orders, err := c.ordersOfPhone(ctx, "/api/orders", phone)
+func (c *Client) ownsUnpaidOrder(ctx context.Context, who dto.CustomerIdentity, orderID string) (bool, error) {
+	orders, err := c.ordersOf(ctx, "/api/orders", who)
 	if err != nil {
 		return false, err
 	}
@@ -558,12 +556,12 @@ func (c *Client) orderDetail(ctx context.Context, path string) (*dto.OpenBillWit
 	return &order, nil
 }
 
-func (c *Client) myOrders(ctx context.Context, phone string) ([]orderView, error) {
-	active, err := c.ordersOfPhone(ctx, "/api/orders", phone)
+func (c *Client) myOrders(ctx context.Context, who dto.CustomerIdentity) ([]orderView, error) {
+	active, err := c.ordersOf(ctx, "/api/orders", who)
 	if err != nil {
 		return nil, err
 	}
-	closed, err := c.ordersOfPhone(ctx, "/api/orders/closed", phone)
+	closed, err := c.ordersOf(ctx, "/api/orders/closed", who)
 	if err != nil {
 		return nil, err
 	}
@@ -773,11 +771,14 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		if err := validateLines(in.Lines); err != nil {
 			return toolError(err)
 		}
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
-		contact := dto.OrderContactRequest{OrderType: orderType, CustomerName: in.CustomerName, CustomerPhone: &phone}
+		contact := dto.OrderContactRequest{OrderType: orderType, CustomerName: in.CustomerName, CustomerIdentity: who.Identity}
+		if who.Phone != "" {
+			contact.CustomerPhone = &who.Phone
+		}
 		if orderType == dto.OrderTypeDelivery {
 			lat, lng, locErr := customerLocation(req)
 			if locErr != nil {
@@ -821,11 +822,11 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		if err := validateLines(in.Lines); err != nil {
 			return toolError(err)
 		}
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
-		owned, err := c.ownsUnpaidOrder(ctx, phone, in.OrderID)
+		owned, err := c.ownsUnpaidOrder(ctx, who, in.OrderID)
 		if err != nil {
 			return backendFailure("the order could not be updated", err)
 		}
@@ -858,11 +859,11 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		Name:        "cancel_my_order",
 		Description: "Cancel one of this customer's unpaid orders. Fails with order not found once the order is paid; then only staff can help.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in orderIDOnlyInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
-		owned, err := c.ownsUnpaidOrder(ctx, phone, in.OrderID)
+		owned, err := c.ownsUnpaidOrder(ctx, who, in.OrderID)
 		if err != nil {
 			return backendFailure("the order could not be cancelled", err)
 		}
@@ -885,11 +886,11 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 			"payment_expires_at and payment_under_review: staff are checking the transfer), " +
 			"and each line's kitchen state (created, in_progress, completed, cancelled). Cancelled orders are not listed.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-		phone, err := customerPhone(req)
+		who, err := customerIdentity(req)
 		if err != nil {
 			return toolError(err)
 		}
-		orders, err := c.myOrders(ctx, phone)
+		orders, err := c.myOrders(ctx, who)
 		if err != nil {
 			return backendFailure("the orders could not be loaded", err)
 		}

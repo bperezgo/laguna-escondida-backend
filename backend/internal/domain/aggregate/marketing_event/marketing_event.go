@@ -15,15 +15,17 @@ import (
 
 // orderBody is marketing-app's existing /backend/events contract; field order is the wire order.
 type orderBody struct {
-	EventID       string  `json:"event_id"`
-	Type          string  `json:"type"`
-	OccurredAt    string  `json:"occurred_at"`
-	ChannelID     string  `json:"channel_id"`
-	ContactID     *string `json:"contact_id"`
-	OrderID       string  `json:"order_id"`
-	CustomerPhone string  `json:"customer_phone"`
-	Amount        *string `json:"amount,omitempty"`
-	Currency      *string `json:"currency,omitempty"`
+	EventID        string  `json:"event_id"`
+	Type           string  `json:"type"`
+	OccurredAt     string  `json:"occurred_at"`
+	ChannelID      string  `json:"channel_id"`
+	ContactID      *string `json:"contact_id"`
+	Channel        *string `json:"channel"`
+	CustomerUserID *string `json:"customer_user_id"`
+	OrderID        string  `json:"order_id"`
+	CustomerPhone  string  `json:"customer_phone"`
+	Amount         *string `json:"amount,omitempty"`
+	Currency       *string `json:"currency,omitempty"`
 }
 
 type notificationBody struct {
@@ -33,6 +35,8 @@ type notificationBody struct {
 	ChannelID      string          `json:"channel_id"`
 	ConversationID *string         `json:"conversation_id"`
 	ContactID      *string         `json:"contact_id"`
+	Channel        *string         `json:"channel"`
+	CustomerUserID *string         `json:"customer_user_id"`
 	CustomerPhone  string          `json:"customer_phone"`
 	Data           json.RawMessage `json:"data"`
 }
@@ -71,18 +75,20 @@ type attendanceData struct {
 
 // NewOrderEvent: amount and currency go only on order.paid.
 func NewOrderEvent(eventType dto.MarketingEventType, subject dto.MarketingOrderSubject, currency string, loc *time.Location) (*dto.MarketingEvent, error) {
-	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
-		return nil, fmt.Errorf("order %s has no channel or phone to report", subject.OrderID)
+	if subject.Origin == nil || subject.Origin.ChannelID == nil {
+		return nil, fmt.Errorf("order %s has no channel to report", subject.OrderID)
 	}
 	eventID := uuid.Must(uuid.NewV7()).String()
 	body := orderBody{
-		EventID:       eventID,
-		Type:          string(eventType),
-		OccurredAt:    formatTime(subject.OccurredAt, loc),
-		ChannelID:     *subject.Origin.ChannelID,
-		ContactID:     subject.Origin.MarketingContactID,
-		OrderID:       subject.OrderID,
-		CustomerPhone: phoneDigits(*subject.CustomerPhone),
+		EventID:        eventID,
+		Type:           string(eventType),
+		OccurredAt:     formatTime(subject.OccurredAt, loc),
+		ChannelID:      *subject.Origin.ChannelID,
+		ContactID:      subject.Origin.MarketingContactID,
+		Channel:        subject.Origin.Channel,
+		CustomerUserID: subject.Origin.UserID,
+		OrderID:        subject.OrderID,
+		CustomerPhone:  guestPhoneDigits(subject.CustomerPhone),
 	}
 	if eventType == dto.MarketingEventOrderPaid {
 		amount := subject.Amount.String()
@@ -93,8 +99,8 @@ func NewOrderEvent(eventType dto.MarketingEventType, subject dto.MarketingOrderS
 
 // NewOrderNotification is the customer-facing order.paid or order.expired, for /backend/notifications.
 func NewOrderNotification(eventType dto.MarketingEventType, subject dto.MarketingOrderSubject, currency string, loc *time.Location) (*dto.MarketingEvent, error) {
-	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
-		return nil, fmt.Errorf("order %s has no channel or phone to notify", subject.OrderID)
+	if subject.Origin == nil || subject.Origin.ChannelID == nil {
+		return nil, fmt.Errorf("order %s has no channel to notify", subject.OrderID)
 	}
 	var (
 		rawData    []byte
@@ -122,7 +128,9 @@ func NewOrderNotification(eventType dto.MarketingEventType, subject dto.Marketin
 		ChannelID:      *subject.Origin.ChannelID,
 		ConversationID: subject.Origin.ConversationID,
 		ContactID:      subject.Origin.MarketingContactID,
-		CustomerPhone:  phoneDigits(*subject.CustomerPhone),
+		Channel:        subject.Origin.Channel,
+		CustomerUserID: subject.Origin.UserID,
+		CustomerPhone:  guestPhoneDigits(subject.CustomerPhone),
 		Data:           rawData,
 	}
 	return newEvent(eventID, outboxType, dto.MarketingEventsPathNotifications, body, subject.OccurredAt)
@@ -131,8 +139,8 @@ func NewOrderNotification(eventType dto.MarketingEventType, subject dto.Marketin
 // NewDeliveryNotification is order.ready, order.out_for_delivery, order.delivered or
 // order.delivery_failed; only out_for_delivery names the courier and only delivery_failed the reason.
 func NewDeliveryNotification(eventType dto.MarketingEventType, subject dto.MarketingOrderSubject, progress dto.MarketingDeliveryProgress, loc *time.Location) (*dto.MarketingEvent, error) {
-	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
-		return nil, fmt.Errorf("order %s has no channel or phone to notify", subject.OrderID)
+	if subject.Origin == nil || subject.Origin.ChannelID == nil {
+		return nil, fmt.Errorf("order %s has no channel to notify", subject.OrderID)
 	}
 	data := orderDeliveryData{OrderID: subject.OrderID, OrderType: string(progress.OrderType)}
 	switch eventType {
@@ -163,7 +171,9 @@ func NewDeliveryNotification(eventType dto.MarketingEventType, subject dto.Marke
 		ChannelID:      *subject.Origin.ChannelID,
 		ConversationID: subject.Origin.ConversationID,
 		ContactID:      subject.Origin.MarketingContactID,
-		CustomerPhone:  phoneDigits(*subject.CustomerPhone),
+		Channel:        subject.Origin.Channel,
+		CustomerUserID: subject.Origin.UserID,
+		CustomerPhone:  guestPhoneDigits(subject.CustomerPhone),
 		Data:           rawData,
 	}
 	return newEvent(eventID, eventType+".notification", dto.MarketingEventsPathNotifications, body, subject.OccurredAt)
@@ -217,6 +227,8 @@ func newNotification[T reservationData | attendanceData](eventType dto.Marketing
 		ChannelID:      *r.Origin.ChannelID,
 		ConversationID: r.Origin.ConversationID,
 		ContactID:      r.Origin.MarketingContactID,
+		Channel:        r.Origin.Channel,
+		CustomerUserID: ReservationUserID(r),
 		CustomerPhone:  guestPhoneDigits(r.ContactPhone),
 		Data:           rawData,
 	}
@@ -247,6 +259,24 @@ func formatTime(t time.Time, loc *time.Location) string {
 // phoneDigits is E.164 without "+", the form marketing-app keys conversations by.
 func phoneDigits(phone string) string {
 	return strings.TrimPrefix(phone, "+")
+}
+
+// ReservationUserID is the guest's id on the channel they wrote from: the origin's, else the contact's
+// identity on that channel, which covers rows from before the origin stored it.
+func ReservationUserID(r *dto.Reservation) *string {
+	if r.Origin.UserID != nil {
+		return r.Origin.UserID
+	}
+	if r.Origin.Channel == nil {
+		return nil
+	}
+	for _, identity := range r.ContactIdentities {
+		if identity.Channel == *r.Origin.Channel {
+			id := identity.ID
+			return &id
+		}
+	}
+	return nil
 }
 
 // guestPhoneDigits is "" for a guest without a phone; the envelope then relies on contact_id.

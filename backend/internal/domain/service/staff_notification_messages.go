@@ -19,6 +19,7 @@ type staffOrderFacts struct {
 	customerName  *string
 	customerPhone *string
 	zoneName      string
+	channel       *string
 }
 
 type staffReservationFacts struct {
@@ -27,6 +28,7 @@ type staffReservationFacts struct {
 	startsAt      time.Time
 	source        dto.ReservationSource
 	pendingReason *dto.ReservationPendingReason
+	channel       *string
 }
 
 func buildOrderMessage(title string, f staffOrderFacts, currency string, at time.Time, loc *time.Location) dto.StaffMessage {
@@ -40,6 +42,11 @@ func buildOrderMessage(title string, f staffOrderFacts, currency string, at time
 	}
 	if f.customerPhone != nil && *f.customerPhone != "" {
 		fields = append(fields, dto.MessageField{Name: "Teléfono", Value: *f.customerPhone, Inline: true})
+	} else if f.orderType != dto.OrderTypeDineIn {
+		fields = append(fields, dto.MessageField{Name: "Teléfono", Value: "Sin teléfono", Inline: true})
+	}
+	if f.channel != nil {
+		fields = append(fields, dto.MessageField{Name: "Origen", Value: sourceLabel(dto.ReservationSourceAgent, f.channel), Inline: true})
 	}
 	if f.orderType == dto.OrderTypeDelivery && f.zoneName != "" {
 		fields = append(fields, dto.MessageField{Name: "Zona", Value: f.zoneName, Inline: true})
@@ -54,7 +61,7 @@ func buildReservationMessage(title string, f staffReservationFacts, at time.Time
 		{Name: "Huésped", Value: f.guestName, Inline: true},
 		{Name: "Personas", Value: fmt.Sprintf("%d", f.partySize), Inline: true},
 		{Name: "Fecha y hora", Value: starts.Format("02/01/2006 15:04"), Inline: true},
-		{Name: "Origen", Value: sourceLabel(f.source), Inline: true},
+		{Name: "Origen", Value: sourceLabel(f.source, f.channel), Inline: true},
 	}
 	if f.pendingReason != nil {
 		fields = append(fields, dto.MessageField{Name: "Motivo", Value: pendingReasonLabel(*f.pendingReason), Inline: false})
@@ -80,10 +87,30 @@ func orderTypeLabel(t dto.OrderType) string {
 	}
 }
 
-func sourceLabel(s dto.ReservationSource) string {
-	switch s {
-	case dto.ReservationSourceWhatsApp:
+func channelLabel(c string) string {
+	switch c {
+	case dto.ChannelWhatsApp:
 		return "WhatsApp"
+	case dto.ChannelInstagram:
+		return "Instagram"
+	case dto.ChannelMessenger:
+		return "Messenger"
+	case "tiktok":
+		return "TikTok"
+	case "web":
+		return "Web"
+	default:
+		return c
+	}
+}
+
+func sourceLabel(s dto.ReservationSource, channel *string) string {
+	switch s {
+	case dto.ReservationSourceAgent:
+		if channel == nil {
+			return "Agente · WhatsApp"
+		}
+		return "Agente · " + channelLabel(*channel)
 	case dto.ReservationSourcePhone:
 		return "Teléfono"
 	case dto.ReservationSourceWalkIn:

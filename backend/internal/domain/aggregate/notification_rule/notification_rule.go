@@ -213,7 +213,7 @@ func validateConditions(event dto.NotificationEventType, c *dto.NotificationCond
 		}
 		for _, v := range c.Sources {
 			switch v {
-			case dto.ReservationSourceWhatsApp, dto.ReservationSourcePhone, dto.ReservationSourceWalkIn, dto.ReservationSourceStaff:
+			case dto.ReservationSourceAgent, dto.ReservationSourcePhone, dto.ReservationSourceWalkIn, dto.ReservationSourceStaff:
 			default:
 				return invalidValue("sources", v)
 			}

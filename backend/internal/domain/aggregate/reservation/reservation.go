@@ -238,7 +238,7 @@ func (a *Aggregate) ToDTO() *dto.Reservation {
 
 func initialStatus(source dto.ReservationSource, decided Decision) (dto.ReservationStatus, *dto.ReservationPendingReason, error) {
 	switch source {
-	case dto.ReservationSourceWhatsApp:
+	case dto.ReservationSourceAgent:
 		if decided.Status == dto.ReservationStatusConfirmed {
 			return dto.ReservationStatusConfirmed, nil, nil
 		}
@@ -246,7 +246,7 @@ func initialStatus(source dto.ReservationSource, decided Decision) (dto.Reservat
 	case dto.ReservationSourcePhone, dto.ReservationSourceWalkIn, dto.ReservationSourceStaff:
 		return dto.ReservationStatusConfirmed, nil, nil
 	}
-	return "", nil, &domainError.ValidationError{Field: "source", Reason: "must be whatsapp, phone, walk_in or staff"}
+	return "", nil, &domainError.ValidationError{Field: "source", Reason: "must be agent, phone, walk_in or staff"}
 }
 
 func validateName(raw string) (string, error) {

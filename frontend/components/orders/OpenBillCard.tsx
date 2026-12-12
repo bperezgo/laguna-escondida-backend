@@ -34,7 +34,10 @@ export default function OpenBillCard({
   const orderType = openBill.order_type;
   const typeChip =
     orderType === "takeaway" || orderType === "delivery" ? ORDER_TYPE_CHIP[orderType] : null;
-  const contactLine = [openBill.customer_name, openBill.customer_phone]
+  const contactLine = [
+    openBill.customer_name,
+    openBill.customer_phone || (typeChip ? "Sin teléfono" : null),
+  ]
     .filter(Boolean)
     .join(" · ");
 

@@ -162,7 +162,7 @@ func TestOrderService_UpdateOrder_TakeawayTotalIsItsLines(t *testing.T) {
 
 func TestOrderService_CreateOrder_TheAgentDeliveryLinkChargesTheFee(t *testing.T) {
 	links := newLinkFixture(t)
-	f := newFeeOrderFixture(t, WithPaymentLinks(links.service))
+	f := newFeeOrderFixture(t, WithPaymentLinks(links.service), WithContactRecorder(agentContacts(t)))
 	f.zones.EXPECT().ListActive(mock.Anything).Return([]*dto.DeliveryZone{paidCentroZone("5000", "4629.63", "370.37")}, nil).Once()
 	links.provider.EXPECT().CreateLink(mock.Anything, linkPrivateKey, mock.MatchedBy(func(req dto.PaymentLinkRequest) bool {
 		return req.AmountInCents == 3700000

@@ -13,7 +13,8 @@ import { PERMISSIONS, usePermissions } from "@/lib/permissions";
 import {
   FILTER_LABEL,
   OVERDUE_DAYS,
-  SOURCE_LABEL,
+  CHANNEL_LABEL,
+  sourceLabel,
   STATUS_LABEL,
   actionsFor,
   applyActiveChange,
@@ -104,6 +105,10 @@ function actionError(error: unknown): string {
     return error.message;
   }
   return "No se pudo cambiar la reserva. Intenta de nuevo.";
+}
+
+function notifiedText(r: Reservation): string {
+  return `El cliente recibe un mensaje por ${CHANNEL_LABEL[r.origin.channel ?? "whatsapp"]}.`;
 }
 
 function NoPhone() {
@@ -452,7 +457,7 @@ export default function ReservationsPageClient({
           </div>
           <div className={styles.meta}>
             {links ? <a href={links.tel}>{links.phone}</a> : <NoPhone />}
-            <span>{SOURCE_LABEL[reservation.source]}</span>
+            <span>{sourceLabel(reservation)}</span>
             {cancelledBy && <span>{cancelledBy}</span>}
           </div>
           {reservation.notes && <div className={styles.note}>“{reservation.notes}”</div>}
@@ -487,7 +492,7 @@ export default function ReservationsPageClient({
           <div>
             <h1 className={styles.title}>Reservas</h1>
             <p className={styles.subtitle}>
-              Las reservas del día, las que llegan por WhatsApp y lo que pasó con cada una.
+              Las reservas del día, las que llegan por el agente y lo que pasó con cada una.
             </p>
           </div>
           {canEditSettings && (
@@ -705,8 +710,8 @@ export default function ReservationsPageClient({
               <Textarea
                 label="Motivo (opcional)"
                 helper={
-                  pending.reservation.source === "whatsapp"
-                    ? "El cliente recibe un mensaje por WhatsApp."
+                  pending.reservation.source === "agent"
+                    ? notifiedText(pending.reservation)
                     : undefined
                 }
                 maxLength={255}
@@ -715,9 +720,9 @@ export default function ReservationsPageClient({
                 onChange={(e) => setDeclineReason(e.target.value)}
               />
             )}
-            {pending.action === "cancel" && pending.reservation.source === "whatsapp" && !isOverdue(pending.reservation, now) && (
+            {pending.action === "cancel" && pending.reservation.source === "agent" && !isOverdue(pending.reservation, now) && (
               <p style={{ margin: 0, color: "var(--color-text-secondary)" }}>
-                El cliente recibe un mensaje por WhatsApp.
+                {notifiedText(pending.reservation)}
               </p>
             )}
             {pending.action === "no-show" && (

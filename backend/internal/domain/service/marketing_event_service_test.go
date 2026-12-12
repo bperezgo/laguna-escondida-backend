@@ -475,7 +475,7 @@ func TestMarketingEventService_RecordDelivery_RefusesIncompleteProgress(t *testi
 func TestReservationEvent_NoPhoneWithContactID(t *testing.T) {
 	r := fixtureReservation(t, dto.ReservationStatusConfirmed)
 	r.ContactPhone, r.ContactIdentities = nil, []dto.ChannelIdentity{{Channel: dto.ChannelWhatsApp, ID: "CO.1708865504238704"}}
-	r.Origin.MarketingContactID = strPtr(marketingContactID)
+	r.Origin.MarketingContactID, r.Origin.Channel = strPtr(marketingContactID), strPtr(dto.ChannelWhatsApp)
 	outbox := &txOutbox{}
 
 	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
@@ -484,7 +484,6 @@ func TestReservationEvent_NoPhoneWithContactID(t *testing.T) {
 
 	require.Len(t, events, 1)
 	requireFixture(t, "reservation_confirmed_no_phone.json", events[0])
-	assert.NotContains(t, string(events[0].Body), "CO.1708865504238704")
 }
 
 func TestReservationEvent_NeitherSkippedAndLogged(t *testing.T) {
@@ -503,7 +502,7 @@ func TestReservationEvent_NeitherSkippedAndLogged(t *testing.T) {
 	assert.Equal(t, dto.ReservationStatusConfirmed, result.Status)
 	assert.Empty(t, f.outbox.events(), "no event without a phone or contact id")
 	assert.Contains(t, logs.String(), "level=WARN")
-	assert.Contains(t, logs.String(), "skipped a reservation event: the guest has neither phone nor contact id")
+	assert.Contains(t, logs.String(), "skipped a reservation event: the guest has no phone, contact id or user id")
 	assert.Contains(t, logs.String(), "reservation_id=r1")
 	assert.Contains(t, logs.String(), "type=reservation.confirmed")
 }
@@ -518,4 +517,145 @@ func TestReservationEvent_AttendanceNeitherSkipped(t *testing.T) {
 	}, newRecordingEvents(t, outbox))
 
 	assert.Empty(t, events)
+}
+
+const mktUserID = "CO.1708865504238704"
+
+func agentNoPhoneSubject(t *testing.T, channel, userID string) dto.MarketingOrderSubject {
+	subject := orderSubject(t)
+	subject.CustomerPhone = nil
+	subject.Origin = &dto.Origin{ChannelID: strPtr(crmChannel), ConversationID: strPtr(crmConvID), Channel: strPtr(channel), UserID: strPtr(userID)}
+	return subject
+}
+
+func decodeBody(t *testing.T, event *dto.MarketingEvent) map[string]any {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(event.Body, &body))
+	return body
+}
+
+func TestMarketingEventService_RecordOrder_PaidWithoutPhone(t *testing.T) {
+	outbox := &txOutbox{}
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, agentNoPhoneSubject(t, dto.ChannelWhatsApp, mktUserID))
+	}, newRecordingEvents(t, outbox))
+
+	require.Len(t, events, 2)
+	for _, event := range events {
+		body := decodeBody(t, event)
+		assert.Equal(t, "", body["customer_phone"])
+		assert.Equal(t, mktUserID, body["customer_user_id"])
+		assert.Equal(t, "whatsapp", body["channel"])
+	}
+}
+
+func TestMarketingEventService_RecordOrder_Unreachable(t *testing.T) {
+	logs := &bytes.Buffer{}
+	outbox := &txOutbox{}
+	s := NewMarketingEventService(outbox, crmOrganizations(t), staticSecrets{crmOrgID: crmSecret}, true,
+		WithMarketingEventLogger(slog.New(slog.NewTextHandler(logs, nil))))
+	subject := orderSubject(t)
+	subject.CustomerPhone = nil
+
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, subject)
+	}, s)
+
+	assert.Empty(t, events)
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "skipped an order event: the guest has no phone, contact id or user id")
+	assert.Contains(t, logs.String(), "order_id="+marketingOrderID)
+}
+
+func TestMarketingEventService_RecordOrder_InstagramEnvelope(t *testing.T) {
+	subject := agentNoPhoneSubject(t, dto.ChannelInstagram, "17841400000000000")
+	subject.Origin.MarketingContactID = strPtr(marketingContactID)
+	outbox := &txOutbox{}
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordOrder(ctx, dto.MarketingEventOrderPaid, subject)
+	}, newRecordingEvents(t, outbox))
+
+	require.Len(t, events, 2)
+	body := decodeBody(t, events[0])
+	assert.Equal(t, "instagram", body["channel"])
+	assert.Equal(t, "17841400000000000", body["customer_user_id"])
+	assert.Equal(t, marketingContactID, body["contact_id"])
+	assert.Equal(t, "", body["customer_phone"])
+}
+
+func TestMarketingEventService_RecordOrder_ExpiredWithoutPhone(t *testing.T) {
+	outbox := &txOutbox{}
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordOrder(ctx, dto.MarketingEventOrderExpired, agentNoPhoneSubject(t, dto.ChannelWhatsApp, mktUserID))
+	}, newRecordingEvents(t, outbox))
+
+	require.Len(t, events, 1)
+	body := decodeBody(t, events[0])
+	assert.Equal(t, mktUserID, body["customer_user_id"])
+	assert.Equal(t, "", body["customer_phone"])
+}
+
+func TestMarketingEventService_RecordDelivery_OutForDeliveryWithoutPhone(t *testing.T) {
+	outbox := &txOutbox{}
+	events := recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		return s.RecordDelivery(ctx, dto.MarketingEventOrderOutForDelivery, agentNoPhoneSubject(t, dto.ChannelWhatsApp, mktUserID),
+			dto.MarketingDeliveryProgress{OrderType: dto.OrderTypeDelivery, CourierName: strPtr("Juan")})
+	}, newRecordingEvents(t, outbox))
+
+	require.Len(t, events, 1)
+	body := decodeBody(t, events[0])
+	assert.Equal(t, mktUserID, body["customer_user_id"])
+	assert.Equal(t, "whatsapp", body["channel"])
+	assert.Equal(t, "", body["customer_phone"])
+}
+
+func recordReservationFor(t *testing.T, r *dto.Reservation, attendance bool) []*dto.MarketingEvent {
+	outbox := &txOutbox{}
+	return recordInTx(t, outbox, func(ctx context.Context, s *MarketingEventService) error {
+		if attendance {
+			return s.RecordReservationAttendance(ctx, r, dto.ReservationStatusConfirmed, crmAt(t, 9, 20, 30))
+		}
+		return s.RecordReservation(ctx, r, crmAt(t, 8, 15, 0))
+	}, newRecordingEvents(t, outbox))
+}
+
+func TestMarketingEventService_RecordReservation_UserIDOnly(t *testing.T) {
+	r := fixtureReservation(t, dto.ReservationStatusConfirmed)
+	r.ContactPhone = nil
+	r.Origin.Channel, r.Origin.UserID = strPtr(dto.ChannelWhatsApp), strPtr(mktUserID)
+
+	events := recordReservationFor(t, r, false)
+
+	require.Len(t, events, 1)
+	body := decodeBody(t, events[0])
+	assert.Equal(t, "whatsapp", body["channel"])
+	assert.Equal(t, mktUserID, body["customer_user_id"])
+	assert.Equal(t, "", body["customer_phone"])
+}
+
+func TestMarketingEventService_RecordReservation_VisitedMessenger(t *testing.T) {
+	r := fixtureReservation(t, dto.ReservationStatusVisited)
+	r.ContactPhone = nil
+	r.Origin.Channel, r.Origin.UserID = strPtr(dto.ChannelMessenger), strPtr("7788990011")
+
+	events := recordReservationFor(t, r, true)
+
+	require.Len(t, events, 1)
+	assert.Equal(t, dto.MarketingEventReservationVisited, events[0].Type)
+	body := decodeBody(t, events[0])
+	assert.Equal(t, "messenger", body["channel"])
+	assert.Equal(t, "7788990011", body["customer_user_id"])
+}
+
+func TestMarketingEventService_RecordReservation_UserIDFromContactIdentities(t *testing.T) {
+	r := fixtureReservation(t, dto.ReservationStatusConfirmed)
+	r.ContactPhone = nil
+	r.Origin.Channel = strPtr(dto.ChannelWhatsApp)
+	r.ContactIdentities = []dto.ChannelIdentity{{Channel: dto.ChannelInstagram, ID: "ig-1"}, {Channel: dto.ChannelWhatsApp, ID: mktUserID}}
+
+	events := recordReservationFor(t, r, false)
+
+	require.Len(t, events, 1)
+	assert.Equal(t, mktUserID, decodeBody(t, events[0])["customer_user_id"])
 }

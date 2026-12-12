@@ -104,9 +104,9 @@ The contact and its reservations, newest first.
       "name": "Ana María",
       "party_size": 6,
       "starts_at": "2026-11-10T01:00:00Z",
-      "source": "whatsapp",
+      "source": "agent",
       "status": "requested",
-      "origin": { "channel_id": "ch_1", "conversation_id": "conv_9" },
+      "origin": { "channel": "whatsapp", "channel_id": "ch_1", "conversation_id": "conv_9" },
       "created_at": "2026-11-08T20:10:40Z",
       "updated_at": "2026-11-08T20:10:40Z"
     }

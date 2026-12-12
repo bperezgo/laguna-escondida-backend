@@ -39,7 +39,7 @@ export interface OrderingAvailability {
   takeaway: Availability;
 }
 
-/** Auto-confirm policy for WhatsApp reservations. A request failing any rule waits for staff. */
+/** Auto-confirm policy for agent reservations. A request failing any rule waits for staff. */
 export interface ReservationSettings {
   auto_confirm_enabled: boolean;
   /** 1–50 */

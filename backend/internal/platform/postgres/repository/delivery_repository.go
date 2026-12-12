@@ -122,6 +122,9 @@ func (row deliveryOrderRow) toDTO() dto.DeliveryOrder {
 		CreatedAt:          row.CreatedAt,
 		Lines:              []dto.DeliveryOrderLine{},
 	}
+	if fulfillment.Origin != nil {
+		order.Channel = fulfillment.Origin.Channel
+	}
 	if row.CourierName != nil {
 		order.Courier = &dto.DeliveryCourier{UserID: row.CourierUserID, Name: *row.CourierName}
 	}

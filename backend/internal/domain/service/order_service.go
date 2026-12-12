@@ -223,7 +223,7 @@ func (s *OrderService) CreateOrder(
 		}
 	}
 	manual := settings != nil && settings.Strategy == dto.PaymentStrategyManual
-	fulfillment, resolveErr := s.resolveFulfillment(ctx, req.OrderContactRequest, agent && !manual)
+	fulfillment, resolveErr := s.resolveFulfillment(ctx, req.OrderContactRequest, agent, agent && !manual)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -236,6 +236,20 @@ func (s *OrderService) CreateOrder(
 	}
 	if len(droppedOrigin) > 0 && s.logger != nil {
 		s.logger.WarnContext(ctx, "dropped invalid attribution fields from an order", slog.Any("fields", droppedOrigin))
+	}
+	if agent {
+		var requested *string
+		if req.Origin != nil {
+			requested = req.Origin.Channel
+		}
+		channel, channelErr := shared.AgentOriginChannel(fulfillment.CustomerIdentity(), requested)
+		if channelErr != nil {
+			return nil, channelErr
+		}
+		origin.Channel = &channel
+		if identity := fulfillment.CustomerIdentity(); identity != nil {
+			origin.UserID = &identity.ID
+		}
 	}
 	fulfillment = fulfillment.WithOrigin(origin)
 
@@ -372,6 +386,14 @@ func (s *OrderService) CreateOrder(
 	// business change and the row that replicates it to peers commit or roll back
 	// together, so a created order can never be lost from the sync log.
 	if err := s.unitOfWork.Do(ctx, func(ctx context.Context) error {
+		contact, err := s.touchAgentContact(ctx, user, openBillAggregate.Fulfillment())
+		if err != nil {
+			return fmt.Errorf("%w: %w", orderError.ErrOrderCreationFailed, err)
+		}
+		if contact != nil {
+			openBillAggregate.LinkContact(contact.ID)
+			openBillDTO.ContactID = &contact.ID
+		}
 		if err := s.openBillRepo.Create(ctx, openBillAggregate); err != nil {
 			return fmt.Errorf("%w: %w", orderError.ErrOrderCreationFailed, err)
 		}
@@ -381,9 +403,6 @@ func (s *OrderService) CreateOrder(
 			}
 		}
 		if err := s.appendOpenBillOutbox(ctx, openBillDTO, user.ID, openBillSyncProducts(openBillAggregate), dto.SyncOperationCreate); err != nil {
-			return fmt.Errorf("%w: %w", orderError.ErrOrderCreationFailed, err)
-		}
-		if err := s.touchAgentContact(ctx, user, openBillDTO.OrderFulfillment); err != nil {
 			return fmt.Errorf("%w: %w", orderError.ErrOrderCreationFailed, err)
 		}
 		if err := s.publishOrderCreated(ctx, openBillDTO); err != nil {
@@ -423,6 +442,13 @@ func (s *OrderService) CreateOrder(
 	return openBillDTO, nil
 }
 
+func originChannel(origin *dto.Origin) *string {
+	if origin == nil {
+		return nil
+	}
+	return origin.Channel
+}
+
 func (s *OrderService) publishOrderCreated(ctx context.Context, order *dto.OpenBill) error {
 	if s.publisher == nil {
 		return nil
@@ -438,6 +464,7 @@ func (s *OrderService) publishOrderCreated(ctx context.Context, order *dto.OpenB
 		CustomerName:    order.CustomerName,
 		CustomerPhone:   order.CustomerPhone,
 		DeliveryZoneID:  order.DeliveryZoneID,
+		Channel:         originChannel(order.Origin),
 	})
 }
 
@@ -457,22 +484,32 @@ func (s *OrderService) publishOrderPaid(ctx context.Context, order *dto.OpenBill
 		CustomerName:    order.CustomerName,
 		CustomerPhone:   order.CustomerPhone,
 		DeliveryZoneID:  order.DeliveryZoneID,
+		Channel:         originChannel(order.Origin),
 	})
 }
 
-// touchAgentContact keeps the guest's contact for an order the customer agent took.
-func (s *OrderService) touchAgentContact(ctx context.Context, user dto.UserDomain, fulfillment dto.OrderFulfillment) error {
-	if s.contacts == nil || !permissions.IsAgentOnly(user.RoleIDs) || fulfillment.CustomerPhone == nil {
-		return nil
+// touchAgentContact keeps the guest's contact for an order the customer agent took and returns it;
+// nil means the order is not linked (a staff order, or one with neither phone nor identity).
+func (s *OrderService) touchAgentContact(ctx context.Context, user dto.UserDomain, fulfillment openBill.Fulfillment) (*dto.Contact, error) {
+	order := fulfillment.ToDTO()
+	identity := fulfillment.CustomerIdentity()
+	if !permissions.IsAgentOnly(user.RoleIDs) || (order.CustomerPhone == nil && identity == nil) {
+		return nil, nil
+	}
+	if s.contacts == nil {
+		return nil, fmt.Errorf("%w: no contact recorder for an agent order", orderError.ErrOrderCreationFailed)
+	}
+	var phone string
+	if order.CustomerPhone != nil {
+		phone = *order.CustomerPhone
 	}
 	var attribution *dto.Attribution
-	if fulfillment.Origin != nil {
-		attribution = fulfillment.Origin.Attribution
+	if order.Origin != nil {
+		attribution = order.Origin.Attribution
 	}
-	_, err := s.contacts.Touch(ctx, dto.ContactTouch{
-		Phone: *fulfillment.CustomerPhone, Name: fulfillment.CustomerName, Attribution: attribution, At: s.now(),
+	return s.contacts.Touch(ctx, dto.ContactTouch{
+		Phone: phone, Identity: identity, Name: order.CustomerName, Attribution: attribution, At: s.now(),
 	})
-	return err
 }
 
 // recordOrderEvent is a no-op unless marketing events are wired; the recorder skips orders without a channel.
@@ -487,8 +524,8 @@ func (s *OrderService) recordOrderEvent(ctx context.Context, eventType dto.Marke
 
 // resolveFulfillment validates type, contact and location, and places a delivery in the oldest
 // active zone containing its pin. No active zone means no delivery (fail closed).
-func (s *OrderService) resolveFulfillment(ctx context.Context, req dto.OrderContactRequest, agent bool) (openBill.Fulfillment, error) {
-	fulfillment, err := openBill.NewFulfillment(req, s.phoneHomeRegion)
+func (s *OrderService) resolveFulfillment(ctx context.Context, req dto.OrderContactRequest, agentCaller, needsPaymentLinks bool) (openBill.Fulfillment, error) {
+	fulfillment, err := openBill.NewFulfillment(req, s.phoneHomeRegion, agentCaller)
 	if err != nil {
 		return openBill.Fulfillment{}, err
 	}
@@ -499,7 +536,7 @@ func (s *OrderService) resolveFulfillment(ctx context.Context, req dto.OrderCont
 	if err = s.requireOrderingAvailable(ctx, fulfillment.OrderType()); err != nil {
 		return openBill.Fulfillment{}, err
 	}
-	if agent {
+	if needsPaymentLinks {
 		if err = s.requirePaymentLinks(ctx); err != nil {
 			return openBill.Fulfillment{}, err
 		}
@@ -1194,6 +1231,13 @@ func (s *OrderService) normalizeListFilter(filter dto.OrderListFilter) (dto.Orde
 	default:
 		return dto.OrderListFilter{}, openBillError.NewInvalidOrderTypeError(string(filter.OrderType))
 	}
+	if filter.Identity != nil {
+		identity, err := normalizeListIdentity(*filter.Identity)
+		if err != nil {
+			return dto.OrderListFilter{}, err
+		}
+		filter.Identity = &identity
+	}
 	if filter.CustomerPhone == "" {
 		return filter, nil
 	}
@@ -1202,7 +1246,26 @@ func (s *OrderService) normalizeListFilter(filter dto.OrderListFilter) (dto.Orde
 		return dto.OrderListFilter{}, err
 	}
 	filter.CustomerPhone = phone.Value()
+	filter.Identity = nil
 	return filter, nil
+}
+
+func normalizeListIdentity(in dto.ChannelIdentity) (dto.ChannelIdentity, error) {
+	if (in.Channel == "") != (in.ID == "") {
+		return dto.ChannelIdentity{}, &orderError.ValidationError{
+			Field: "identity_channel", Reason: "identity_channel and identity_id go together",
+		}
+	}
+	identity, err := shared.NewChannelIdentity(in.Channel, in.ID)
+	var validation *orderError.ValidationError
+	if errors.As(err, &validation) {
+		field := "identity_channel"
+		if validation.Field == "customer_identity.id" {
+			field = "identity_id"
+		}
+		return dto.ChannelIdentity{}, &orderError.ValidationError{Field: field, Reason: validation.Reason}
+	}
+	return identity, err
 }
 
 // GetClosedOpenBillWithProducts returns a single closed (soft-deleted) open bill with

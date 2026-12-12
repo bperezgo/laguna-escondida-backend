@@ -46,7 +46,7 @@ const BagSlip = forwardRef<HTMLDivElement, BagSlipProps>(function BagSlip({ orde
       </div>
       <div className="items">
         {order.customer_name && <div className="item-name">{order.customer_name}</div>}
-        {order.customer_phone && <div>{order.customer_phone}</div>}
+        <div>{order.customer_phone || "Sin teléfono"}</div>
         {order.delivery_address && <div>{order.delivery_address}</div>}
       </div>
       {qr && (
