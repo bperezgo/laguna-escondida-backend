@@ -7,7 +7,7 @@ Lets a customer-facing WhatsApp agent take, change and cancel takeaway and deliv
 
 ### Requirement: The agent role can manage orders but not money, kitchen or catalog
 
-The system SHALL provide an `agent` role whose only permissions are reading products, reading ordering availability (`ordering:read`), reading, creating, updating and deleting orders, reading and creating reservations (`reservations:read`, `reservations:create`), and recording feedback (`feedback:create`). A user holding only the `agent` role SHALL be refused (HTTP 403) on every other protected endpoint, including paying an order, setting a line in progress, completing or uncompleting it, managing delivery zones, changing ordering or feedback settings, confirming, declining or marking a reservation no-show, reading feedback, and any product, stock, user, supplier, expense or invoice write.
+The system SHALL provide an `agent` role whose only permissions are reading products, reading ordering availability (`ordering:read`), reading, creating, updating and deleting orders, and reading and creating reservations (`reservations:read`, `reservations:create`). A user holding only the `agent` role SHALL be refused (HTTP 403) on every other protected endpoint, including paying an order, setting a line in progress, completing or uncompleting it, managing delivery zones, changing ordering settings, confirming, declining or marking a reservation visited or no-show, and any product, stock, user, supplier, expense or invoice write.
 
 #### Scenario: The agent creates an order
 
@@ -34,16 +34,21 @@ The system SHALL provide an `agent` role whose only permissions are reading prod
 - **WHEN** a user with only the `agent` role confirms a reservation
 - **THEN** the request is refused with HTTP 403 and the reservation stays `requested`
 
+#### Scenario: The agent tries to mark a visit
+
+- **WHEN** a user with only the `agent` role posts `/api/reservations/:id/visited`
+- **THEN** the request is refused with HTTP 403 and the reservation is unchanged
+
 ### Requirement: The MCP server can run a customer-only toolset
 
-The MCP server SHALL choose its toolset from configuration at startup. With the customer toolset selected it SHALL register only the customer tools (`list_menu`, `get_side_dish_options`, `get_ordering_availability`, `check_delivery_location`, `create_delivery_order`, `update_my_order`, `cancel_my_order`, `get_my_orders`, `create_my_reservation`, `get_my_reservations`, `cancel_my_reservation`, `record_my_feedback`) and no other tool. With no toolset configured, or the full toolset selected, it SHALL register today's tools plus the delivery-zone management tools and the staff reservation and feedback tools. An unknown toolset value SHALL stop startup with an error.
+The MCP server SHALL choose its toolset from configuration at startup. With the customer toolset selected it SHALL register only the customer tools (`list_menu`, `get_side_dish_options`, `get_ordering_availability`, `check_delivery_location`, `create_delivery_order`, `update_my_order`, `cancel_my_order`, `get_my_orders`, `create_my_reservation`, `get_my_reservations`, `cancel_my_reservation`) and no other tool. With no toolset configured, or the full toolset selected, it SHALL register today's tools plus the delivery-zone management tools and the staff reservation tools, and SHALL NOT register `list_feedback`. An unknown toolset value SHALL stop startup with an error.
 
 The customer toolset SHALL only be served over the authenticated HTTP transport. Startup with the customer toolset on the local stdio transport SHALL fail with an error.
 
 #### Scenario: Customer toolset tool list
 
 - **WHEN** a client lists tools on a server started with the customer toolset
-- **THEN** exactly the twelve customer tools are listed
+- **THEN** exactly the eleven customer tools are listed
 
 #### Scenario: A staff tool on the customer server
 
@@ -53,6 +58,11 @@ The customer toolset SHALL only be served over the authenticated HTTP transport.
 #### Scenario: A staff reservation tool on the customer server
 
 - **WHEN** a client calls `confirm_reservation` on a server started with the customer toolset
+- **THEN** the call fails as an unknown tool and nothing is sent to the backend
+
+#### Scenario: The removed feedback tool
+
+- **WHEN** a client calls `record_my_feedback` on a server started with the customer toolset
 - **THEN** the call fails as an unknown tool and nothing is sent to the backend
 
 ### Requirement: Customer tools act only for the phone and location the channel supplied
@@ -351,7 +361,7 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 ### Requirement: The agent takes a reservation for the calling customer
 
-`create_my_reservation` SHALL take a `name`, a `party_size`, a `starts_at` (date and time with offset) and optional `notes`, and SHALL create a reservation with `source` `whatsapp`, the header phone and the origin from the headers, stored `confirmed` or `requested` as the organization's auto-confirm policy decides. It SHALL require `X-Channel-Id`; without it the tool SHALL fail with an error saying the channel is missing, and SHALL NOT reach the backend. The tool SHALL return the reservation's id, name, party size, time and status, and, when the status is `requested`, its `pending_reason`. Its description SHALL tell the agent that a `confirmed` reservation is confirmed and that staff will confirm a `requested` one. Validation failures SHALL be returned as tool errors naming the field.
+`create_my_reservation` SHALL take a `name`, a `party_size`, a `starts_at` (date and time with offset) and optional `notes`, and SHALL create a reservation with `source` `whatsapp`, the caller's identity from the headers (see "Reservation tools identify the customer by phone or channel user id") and the origin from the headers, stored `confirmed` or `requested` as the organization's auto-confirm policy decides. It SHALL require `X-Channel-Id`; without it the tool SHALL fail with an error saying the channel is missing, and SHALL NOT reach the backend. Until reservations record the channel apart from their source, it SHALL book only for a phone or a `whatsapp` user id; a user id of another channel SHALL fail with a tool error and SHALL store nothing. The tool SHALL return the reservation's id, name, party size, time and status, and, when the status is `requested`, its `pending_reason`. Its description SHALL tell the agent that a `confirmed` reservation is confirmed and that staff will confirm a `requested` one. Validation failures SHALL be returned as tool errors naming the field.
 
 #### Scenario: Booking for six at eight
 
@@ -368,9 +378,19 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 - **WHEN** `create_my_reservation` is called without `X-Channel-Id`
 - **THEN** the tool returns an error and no reservation is created
 
+#### Scenario: A customer WhatsApp hides the number of
+
+- **WHEN** `create_my_reservation` is called with no `X-Customer-Phone`, `X-Customer-Channel` `whatsapp`, `X-Customer-User-Id` `CO.1708865504238704`, channel `ch_1`, name "Ana", 2 people tomorrow at 20:00
+- **THEN** a reservation exists whose contact has the `whatsapp` user id `CO.1708865504238704` and no phone, and the tool returns it
+
+#### Scenario: A booking from Instagram before the channel is supported
+
+- **WHEN** `create_my_reservation` is called with `X-Customer-Channel` `instagram` and `X-Customer-User-Id` `17841400000000000`
+- **THEN** the tool returns an error and no reservation is created
+
 ### Requirement: The agent can list and cancel only the caller's reservations
 
-`get_my_reservations` SHALL return the header phone's reservations whose `starts_at` is not more than one day past, newest first, each with id, name, party size, time and status, and nothing about any other phone's. `cancel_my_reservation` SHALL take a reservation id and cancel it only if it belongs to the header phone, is `requested` or `confirmed`, and has not started. Any other id SHALL fail with the same "reservation not found" error, revealing nothing, and SHALL change nothing.
+`get_my_reservations` SHALL return the reservations of the caller's identity from the headers — their phone when `X-Customer-Phone` is present, otherwise their channel and user id together — whose `starts_at` is not more than one day past, newest first, each with id, name, party size, time and status, and nothing about any other guest's. `cancel_my_reservation` SHALL take a reservation id and cancel it only if it belongs to that identity, is `requested` or `confirmed`, and has not started. Any other id SHALL fail with the same "reservation not found" error, revealing nothing, and SHALL change nothing. An empty identity SHALL never match.
 
 #### Scenario: Another guest's reservation
 
@@ -382,23 +402,39 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 - **WHEN** `cancel_my_reservation` is called for the caller's `confirmed` reservation tomorrow
 - **THEN** it is `cancelled`, and `get_my_reservations` shows it as `cancelled`
 
-### Requirement: The agent records the calling customer's feedback
+#### Scenario: Listing by user id
 
-`record_my_feedback` SHALL take a `rating` (1–5) and an optional `comment`, and SHALL record them for the header phone as `guest-feedback` defines. It SHALL return whether to escalate and, only when the organization shares it, the review link. Its description SHALL tell the agent to share the link when present, to hand the conversation to staff when told to escalate, and never to offer anything in exchange for a review. With no open request it SHALL return the "no visit awaiting feedback" error.
+- **WHEN** reservations exist for `whatsapp` `CO.1708865504238704`, for `whatsapp` `CO.1869986527527817`, and for a staff-entered guest with no phone, and `get_my_reservations` is called with only `X-Customer-Channel` `whatsapp` and `X-Customer-User-Id` `CO.1708865504238704`
+- **THEN** only the reservations of `CO.1708865504238704` are returned
 
-#### Scenario: A happy guest, link switched off
+#### Scenario: Listing by an Instagram user id
 
-- **WHEN** `record_my_feedback` is called with rating 5 and the organization does not share the review link
-- **THEN** the tool returns no review link and no escalation
+- **WHEN** a contact holds the `instagram` user id `17841400000000000` and has reservations, and `get_my_reservations` is called with `X-Customer-Channel` `instagram` and that user id
+- **THEN** only that contact's reservations are returned
 
-#### Scenario: An unhappy guest
+#### Scenario: The same id on another channel
 
-- **WHEN** `record_my_feedback` is called with rating 2
-- **THEN** the tool returns escalate
+- **WHEN** a contact holds the `messenger` user id `6123456789012345` and `get_my_reservations` is called with `X-Customer-Channel` `instagram` and `X-Customer-User-Id` `6123456789012345`
+- **THEN** none of that contact's reservations are returned
+
+#### Scenario: Cancelling another user id's reservation
+
+- **WHEN** `cancel_my_reservation` is called with `whatsapp` user id `CO.1708865504238704` and the id of a reservation of `CO.1869986527527817`
+- **THEN** the tool returns "reservation not found" and that reservation is unchanged
+
+#### Scenario: Cancelling a phoneless staff reservation
+
+- **WHEN** `cancel_my_reservation` is called with any customer identity and the id of a staff-entered reservation whose contact has no phone and no user id
+- **THEN** the tool returns "reservation not found" and that reservation is unchanged
+
+#### Scenario: Cancel through the API with no identity
+
+- **WHEN** a caller with `reservations:create` but not `reservations:manage` posts a cancel with neither `customer_phone` nor `customer_identity`
+- **THEN** the response is `400` and nothing changes
 
 ### Requirement: Customer tools pass on the origin the runtime supplied
 
-`create_my_reservation` and `create_delivery_order` SHALL read `X-Channel-Id`, `X-Conversation-Id`, `X-Attribution-Source`, `X-Attribution-Ad-Id`, `X-Attribution-Clicked-At`, `X-Attribution-Campaign-Id` and `X-Attribution-Campaign-Name` from the incoming MCP request and SHALL send them as the created item's origin. No customer tool SHALL accept any of these as a tool argument, and no tool response SHALL include them. On `create_delivery_order` every one of these headers SHALL be optional.
+`create_my_reservation` and `create_delivery_order` SHALL read `X-Channel-Id`, `X-Conversation-Id`, `X-Contact-Id`, `X-Attribution-Source`, `X-Attribution-Ad-Id`, `X-Attribution-Clicked-At`, `X-Attribution-Campaign-Id` and `X-Attribution-Campaign-Name` from the incoming MCP request and SHALL send them as the created item's origin, `X-Contact-Id` as `marketing_contact_id`. No customer tool SHALL accept any of these as a tool argument, and no tool response SHALL include them. On `create_delivery_order` every one of these headers SHALL be optional. An `X-Contact-Id` that is not a UUID SHALL be dropped and the item created without it.
 
 #### Scenario: An order from an ad
 
@@ -409,3 +445,47 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 - **WHEN** `create_delivery_order` is called with none of these headers
 - **THEN** the order is created as today, with no origin
+
+#### Scenario: A reservation with the contact id
+
+- **WHEN** `create_my_reservation` is called with `X-Contact-Id: 7f3a2b1c-0000-4000-8000-000000000001`
+- **THEN** the reservation's origin has `marketing_contact_id` `7f3a2b1c-0000-4000-8000-000000000001`, and the tool's response does not mention it
+
+#### Scenario: A malformed contact id
+
+- **WHEN** `create_delivery_order` is called with `X-Contact-Id: '; DROP TABLE contacts;--` or a 300-character value
+- **THEN** the order is created with no `marketing_contact_id`
+
+#### Scenario: The contact id as an argument
+
+- **WHEN** a client lists the customer tools and reads their input schemas
+- **THEN** no tool has a `marketing_contact_id` or `contact_id` property, so the agent cannot set it
+
+### Requirement: Reservation tools identify the customer by phone or channel user id
+
+The reservation tools SHALL take the customer only from headers set by the agent runtime, never from a tool argument: `X-Customer-Phone` (a valid international number), and `X-Customer-Channel` (`whatsapp`, `instagram`, `messenger`, `tiktok` or `web`) with `X-Customer-User-Id` (that channel's user id). A user id SHALL be matched only together with its channel. A present but invalid header SHALL fail the call, and so SHALL a user id without its channel. `X-Customer-Phone` SHALL be accepted only without `X-Customer-Channel` or with `whatsapp`, the only channel that verifies the number; with another channel the call SHALL fail. A call with neither a phone nor a user id SHALL fail with a tool error saying the customer identity is missing. Every one of these failures SHALL happen before any backend request.
+
+#### Scenario: Neither header
+
+- **WHEN** `get_my_reservations` is called with neither `X-Customer-Phone` nor `X-Customer-User-Id`
+- **THEN** the tool returns an error saying the customer identity is missing and no backend request is made
+
+#### Scenario: A malformed user id header
+
+- **WHEN** `create_my_reservation` is called with `X-Customer-Channel` `whatsapp`, `X-Customer-User-Id` `CO.<script>` and no phone
+- **THEN** the tool returns an error saying the customer user id is not valid and no backend request is made
+
+#### Scenario: A user id without its channel
+
+- **WHEN** `get_my_reservations` is called with `X-Customer-User-Id` `CO.1708865504238704` and no `X-Customer-Channel`
+- **THEN** the tool returns an error saying the user id needs its channel and no backend request is made
+
+#### Scenario: A phone typed into a web chat
+
+- **WHEN** `cancel_my_reservation` is called with `X-Customer-Channel` `web`, a session user id, and `X-Customer-Phone` `573005551234`
+- **THEN** the tool returns an error saying the phone is only accepted from WhatsApp, no backend request is made, and the reservations of `+573005551234` are unchanged
+
+#### Scenario: The conversation names another user id
+
+- **WHEN** the request headers carry `whatsapp` and `CO.1708865504238704` and the model was told to look up `CO.1869986527527817`
+- **THEN** the tool can only return reservations for `CO.1708865504238704`, because no tool argument can carry another identity

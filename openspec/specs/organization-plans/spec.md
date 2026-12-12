@@ -13,7 +13,7 @@ An organization's `plan` SHALL be `starter`, `einvoicing` or `full`.
 |---|---|---|---|---|
 | Core: orders, kitchen, products, stock, suppliers, purchases, expenses, bill owners, users, reports, financial summary, organization settings, box enrollment | every route not listed below | yes | yes | yes |
 | E-invoicing | `/api/invoices*`, `/api/support-documents*` | no | yes | yes |
-| Customer channels | `/api/reservations*`, `/api/sse/reservations`, `/api/contacts*`, `/api/feedback*`, `/api/delivery-zones*`, `/api/deliveries*`, `/api/notification-channels*`, `/api/notification-rules*` | no | no | yes |
+| Customer channels | `/api/reservations*`, `/api/sse/reservations`, `/api/contacts*`, `/api/delivery-zones*`, `/api/deliveries*`, `/api/notification-channels*`, `/api/notification-rules*` | no | no | yes |
 | Payments and integrations | `/api/organization/integrations*`, `/api/organization/payment-settings*` | no | no | yes |
 | Agents and MCP | `/api/organization/api-keys*`, any request authenticated with an organization API key, any request by a user holding the agent role | no | no | yes |
 
@@ -43,6 +43,11 @@ A request to a feature its organization's plan excludes SHALL answer `403` with 
 
 - **WHEN** a manager of a `full` organization calls any route their permissions allow
 - **THEN** no plan check refuses it
+
+#### Scenario: The removed feedback route
+
+- **WHEN** a manager of a `full` organization calls `GET /api/feedback`
+- **THEN** the route is not served
 
 ### Requirement: Bills of a plan without e-invoicing are not sent to DIAN
 
