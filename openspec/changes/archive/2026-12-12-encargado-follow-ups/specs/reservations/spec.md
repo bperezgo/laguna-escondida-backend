@@ -48,9 +48,9 @@ Any other transition SHALL be refused with HTTP `409` and SHALL change nothing. 
 ### Requirement: Staff manage reservations in the cloud
 
 The cloud SHALL serve, under `/api/reservations`:
-- a list filtered by date (in the organization's timezone) and optionally by status, ordered by `starts_at`, each entry including the contact's phone and attribution;
+- a list filtered by date (in the organization's timezone) and optionally by status, ordered by `starts_at`, each entry including the contact's phone when known (`null` otherwise) and attribution;
 - reading one reservation;
-- creating one, with `source` `phone`, `walk_in` or `staff`, stored directly as `confirmed`;
+- creating one, with `source` `phone`, `walk_in` or `staff`, stored directly as `confirmed`, with or without a phone;
 - confirming, declining (with optional reason), cancelling, marking visited (`POST /api/reservations/:id/visited`) and marking no-show.
 
 Reading SHALL require `reservations:read` and every change SHALL require `reservations:manage`. The edge box SHALL NOT serve these endpoints.
@@ -58,12 +58,22 @@ Reading SHALL require `reservations:read` and every change SHALL require `reserv
 #### Scenario: Tonight's list
 
 - **WHEN** a manager lists reservations for today
-- **THEN** the response holds today's reservations in time order, in every state, with each guest's phone
+- **THEN** the response holds today's reservations in time order, in every state, with each guest's phone, or `null` for a guest without one
 
 #### Scenario: A phone booking entered by staff
 
 - **WHEN** a manager creates a reservation with `source` `phone`
 - **THEN** it is stored as `confirmed`
+
+#### Scenario: A booking without a phone
+
+- **WHEN** a manager creates a reservation with `source` `staff`, name "Laura", 2 people and no `customer_phone`
+- **THEN** it is stored as `confirmed` and the list shows it with `contact_phone` `null`
+
+#### Scenario: An invalid phone is still refused
+
+- **WHEN** a manager creates a reservation with `customer_phone` `12`
+- **THEN** the response is `400` naming `customer_phone` and nothing is stored
 
 #### Scenario: A user without the permission
 

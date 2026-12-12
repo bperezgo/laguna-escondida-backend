@@ -30,8 +30,9 @@ The system SHALL record:
 - `order.paid` when the cloud records an agent order as paid, whether paid in the cloud, through its payment link, or applied from the edge box, both on `/backend/events` and as a notification on `/backend/notifications`;
 - `order.cancelled` when an agent order is voided, before or after payment, including when it expires unpaid;
 - `order.expired` when an agent order expires unpaid, as a notification;
-- `reservation.confirmed`, `reservation.declined` and `reservation.cancelled` when a reservation enters that state, with `cancelled_by` `customer` or `staff`, except that a reservation stored `confirmed` when the agent creates it SHALL record no `reservation.confirmed` event, since the agent tells the guest in the chat;
-- `feedback.requested` when a feedback request is created.
+- `reservation.confirmed`, `reservation.declined` and `reservation.cancelled` when a reservation enters that state, with `cancelled_by` `customer` or `staff`, except that a reservation stored `confirmed` when the agent creates it SHALL record no `reservation.confirmed` event, since the agent tells the guest in the chat.
+
+The system SHALL NOT record `feedback.requested`.
 
 #### Scenario: Staff confirm a WhatsApp reservation
 
@@ -58,6 +59,11 @@ The system SHALL record:
 - **WHEN** the agent creates a reservation and the auto-confirm policy stores it `confirmed`
 - **THEN** no `reservation.confirmed` event is recorded
 
+#### Scenario: The morning after a visit
+
+- **WHEN** a WhatsApp reservation was marked `visited` yesterday and it is 11:05 today
+- **THEN** no `feedback.requested` event exists
+
 ### Requirement: Order events keep marketing-app's existing contract
 
 Order events SHALL be POSTed to `<events URL>/backend/events` with the body `{event_id, type, occurred_at, channel_id, order_id, customer_phone, amount, currency}`, where:
@@ -72,16 +78,24 @@ Order events SHALL be POSTed to `<events URL>/backend/events` with the body `{ev
 - **WHEN** an agent delivery order is paid for 45000 COP
 - **THEN** `/backend/events` receives `type` `order.paid`, that order id, `amount` `"45000"` and `currency` `"COP"`
 
-### Requirement: Reservation and feedback events use the notifications envelope
+### Requirement: Reservation events use the notifications envelope
 
-Reservation and feedback events SHALL be POSTed to `<events URL>/backend/notifications` with the body `{event_id, type, occurred_at, channel_id, conversation_id, customer_phone, data}`. `data` SHALL hold:
-- for `reservation.*`: `reservation_id`, `name`, `party_size`, `starts_at`, `status`; plus `reason` when declined with one, and `cancelled_by` when cancelled;
-- for `feedback.requested`: `feedback_request_id`, `reservation_id`, `name`, `starts_at` of the visit, and `expires_at` of the request.
+Reservation events SHALL be POSTed to `<events URL>/backend/notifications` with the body `{event_id, type, occurred_at, channel_id, conversation_id, contact_id, customer_phone, data}`. `contact_id` SHALL be the marketing-app contact id the reservation's origin carries, or `null`. `customer_phone` SHALL be the guest's E.164 digits without `+`, or the empty string when the guest has no phone. An event whose guest has neither a phone nor a `contact_id` SHALL NOT be recorded, and the reservation change SHALL still succeed and be logged as a warning. For `reservation.*`, `data` SHALL hold `reservation_id`, `name`, `party_size`, `starts_at`, `status`; plus `reason` when declined with one, and `cancelled_by` when cancelled.
 
 #### Scenario: A declined reservation
 
 - **WHEN** staff decline a WhatsApp reservation with reason "Fully booked"
 - **THEN** `/backend/notifications` receives `type` `reservation.declined` whose `data` has the reservation id, party size, time, status `declined` and reason "Fully booked"
+
+#### Scenario: A guest known only by a channel user id
+
+- **WHEN** staff confirm a WhatsApp reservation whose contact has no phone and whose origin carries contact id `6f1c…`
+- **THEN** `/backend/notifications` receives `reservation.confirmed` with `contact_id` `6f1c…` and `customer_phone` `""`
+
+#### Scenario: Neither phone nor contact id
+
+- **WHEN** staff confirm a WhatsApp reservation whose contact has no phone and whose origin has no contact id
+- **THEN** no event is recorded, a warning is logged, and the reservation is `confirmed`
 
 ### Requirement: Every event is signed and delivered at least once
 
@@ -184,17 +198,21 @@ logged for each active organization without a secret. The edge box SHALL NOT rec
 ### Requirement: Attendance changes produce events
 
 The system SHALL record `reservation.visited` when an agent reservation enters `visited`, and
-`reservation.no_show` when it enters `no_show`, whether the change was made by the visit job or by
-staff. Each event SHALL be posted to `<events URL>/backend/notifications` with the notifications
+`reservation.no_show` when it enters `no_show`. Both are changes staff make. Each event SHALL be posted to `<events URL>/backend/notifications` with the notifications
 envelope, and its `data` SHALL hold what `reservation.*` events hold (`reservation_id`, `name`,
 `party_size`, `starts_at`, `status`) plus `previous_status`, the status the reservation left.
 `occurred_at` SHALL be the time of the change. A reservation that is not an agent's (no
 `channel_id`) SHALL record no attendance event, and the change SHALL still succeed.
 
+#### Scenario: Staff mark a guest arrived
+
+- **WHEN** staff mark a confirmed agent reservation visited
+- **THEN** one `reservation.visited` event is recorded with `status` `visited` and `previous_status` `confirmed`
+
 #### Scenario: The visit job marks a confirmed reservation visited
 
-- **WHEN** a confirmed agent reservation passes two hours after its start and the job moves it to `visited`
-- **THEN** one `reservation.visited` event is recorded with `status` `visited` and `previous_status` `confirmed`
+- **WHEN** a confirmed agent reservation is two hours past its start and nobody has marked it
+- **THEN** it stays `confirmed` and no `reservation.visited` event is recorded, because no job marks visits
 
 #### Scenario: Staff mark a no-show
 
@@ -203,7 +221,7 @@ envelope, and its `data` SHALL hold what `reservation.*` events hold (`reservati
 
 #### Scenario: A visit is corrected to a no-show
 
-- **WHEN** a reservation became `visited` overnight, no feedback has been requested, and staff mark it `no_show`
+- **WHEN** staff mark a `visited` agent reservation `no_show`
 - **THEN** a `reservation.no_show` event is recorded with `previous_status` `visited`
 - **AND** the earlier `reservation.visited` event is neither withdrawn nor changed
 
@@ -217,10 +235,9 @@ envelope, and its `data` SHALL hold what `reservation.*` events hold (`reservati
 - **WHEN** marking a reservation `no_show` fails and the change rolls back
 - **THEN** no `reservation.no_show` event exists
 
-### Requirement: Visited is a presumption a later event may correct
+### Requirement: A later attendance event corrects an earlier one
 
-The system SHALL describe `reservation.visited` as the system's presumption that the guest came, not
-a confirmation, and SHALL deliver events at least once and unordered as for every event. A receiver
+The system SHALL describe `reservation.visited` and `reservation.no_show` as staff's latest statement about attendance, which a later one may correct, and SHALL deliver events at least once and unordered as for every event. A receiver
 SHALL be able to order a reservation's attendance events by `occurred_at`, and to recognise a
 correction by `previous_status`.
 
@@ -281,3 +298,22 @@ The internal failure note SHALL NOT be sent.
 
 - **WHEN** an agent delivery order is set `failed` with reason `wrong_address` and a note
 - **THEN** `/backend/notifications` receives `type` `order.delivery_failed` whose `data` has `reason` `wrong_address` and no note
+
+### Requirement: Every event carries Encargado's contact id
+
+Every event body, on `/backend/events` and on `/backend/notifications`, SHALL carry a top-level `contact_id`: the order's or reservation's origin `marketing_contact_id`, or `null` when it has none. It SHALL be included in the signed body like every other field, and no other field SHALL change.
+
+#### Scenario: A reservation the agent created
+
+- **WHEN** a reservation created with `X-Contact-Id: 7f3a2b1c-0000-4000-8000-000000000001` is marked visited
+- **THEN** the `reservation.visited` body has `contact_id` `"7f3a2b1c-0000-4000-8000-000000000001"`
+
+#### Scenario: An order from before this change
+
+- **WHEN** an agent order created without `X-Contact-Id` is paid
+- **THEN** both `order.paid` bodies have `contact_id` `null`
+
+#### Scenario: The signature covers it
+
+- **WHEN** a receiver verifies a delivered event whose `contact_id` was altered in transit
+- **THEN** the `X-Signature-256` no longer matches the body

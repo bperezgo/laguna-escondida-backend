@@ -7,7 +7,7 @@ Lets a restaurant record table reservation requests from guests, whether they ar
 
 ### Requirement: A contact is one guest phone within an organization
 
-The system SHALL keep at most one contact per organization and E.164 phone. Creating a reservation, or an order through the customer agent, for a phone with no contact SHALL create one. A contact SHALL have an id, the phone, a name, `first_seen_at` and `last_seen_at`. Each later reservation or agent order for the phone SHALL set `last_seen_at`, and SHALL replace the name when it brings a non-empty one. A contact of one organization SHALL never be visible to another.
+The system SHALL keep at most one contact per organization and E.164 phone, and at most one per organization, channel and channel user id, where the channel is `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`. A contact SHALL hold at most one user id per channel, and a stored phone or user id SHALL never change. Creating a reservation, or an order through the customer agent, for a phone or channel user id with no contact SHALL create one. A reservation with neither SHALL create a new contact without a phone. A contact SHALL have an id, its phone and channel user ids when known, a name, `first_seen_at` and `last_seen_at`. Each later reservation or agent order for the phone or user id SHALL set `last_seen_at`, and SHALL replace the name when it brings a non-empty one. A contact of one organization SHALL never be visible to another.
 
 #### Scenario: First reservation creates the contact
 
@@ -23,6 +23,41 @@ The system SHALL keep at most one contact per organization and E.164 phone. Crea
 
 - **WHEN** organizations A and B each get a reservation from the same phone
 - **THEN** each has its own contact, and neither can read the other's
+
+#### Scenario: A guest known only by a channel user id
+
+- **WHEN** two reservations are created for the `whatsapp` user id `CO.1708865504238704` with no phone
+- **THEN** one contact with that user id and no phone exists, and both reservations belong to it
+
+#### Scenario: A guest with neither
+
+- **WHEN** staff create two reservations with no phone, for "Laura" and for "Pedro"
+- **THEN** each has its own new contact without a phone
+
+#### Scenario: The phone arrives for a known user id
+
+- **WHEN** a contact exists for the `whatsapp` user id `CO.1708865504238704` with no phone, and a reservation is created with that user id and phone `+573005551234`, which no contact holds
+- **THEN** the same contact now has phone `+573005551234`
+
+#### Scenario: Same user id in two restaurants
+
+- **WHEN** organizations A and B each get a reservation for the `whatsapp` user id `CO.1708865504238704`
+- **THEN** each has its own contact, and neither can read the other's
+
+#### Scenario: The same id on two channels
+
+- **WHEN** a contact holds the `messenger` user id `6123456789012345`, and a contact is touched with the `instagram` user id `6123456789012345`
+- **THEN** they are two contacts
+
+#### Scenario: A malformed user id
+
+- **WHEN** a reservation is created with `customer_identity` `{"channel":"whatsapp","id":"CO.<script>"}`
+- **THEN** it is refused with a validation error naming `customer_identity.id` and nothing is stored
+
+#### Scenario: An unknown channel
+
+- **WHEN** a reservation is created with `customer_identity` `{"channel":"snapchat","id":"abc"}`
+- **THEN** it is refused with a validation error naming `customer_identity.channel` and nothing is stored
 
 ### Requirement: A reservation records who, how many, when and from where
 
@@ -41,9 +76,10 @@ A reservation SHALL have an id, its contact, a `name` (1–100 characters after 
 ### Requirement: Reservations move through a fixed set of states
 
 A reservation SHALL be in exactly one of `requested`, `confirmed`, `visited`, `declined`, `cancelled` or `no_show`. Only these transitions SHALL be allowed:
-- `requested` → `confirmed`, `declined` or `cancelled`
-- `confirmed` → `visited`, `cancelled` or `no_show`
-- `visited` → `no_show`, only while no feedback request exists for it
+- `requested` → `confirmed`, `declined` or `cancelled`; → `no_show` once its `starts_at` has passed; → `visited` from 60 minutes before its `starts_at`
+- `confirmed` → `cancelled` or `no_show`; → `visited` from 60 minutes before its `starts_at`
+- `visited` → `no_show`
+- `no_show` → `visited`
 
 Any other transition SHALL be refused with HTTP `409` and SHALL change nothing. A decline SHALL accept an optional reason of at most 255 characters.
 
@@ -57,49 +93,75 @@ Any other transition SHALL be refused with HTTP `409` and SHALL change nothing. 
 - **WHEN** staff confirm a `declined` reservation
 - **THEN** the response is `409` and the reservation stays `declined`
 
+#### Scenario: A guest arrives
+
+- **WHEN** staff mark a `confirmed` reservation for 20:00 as visited at 19:55
+- **THEN** it is `visited`
+
+#### Scenario: Marked visited far too early
+
+- **WHEN** staff mark a `confirmed` reservation for 20:00 as visited at 18:30
+- **THEN** the response is `409` and it stays `confirmed`
+
+#### Scenario: A walk-in on an unconfirmed request
+
+- **WHEN** a `requested` reservation for 20:00 is marked visited at 20:10
+- **THEN** it is `visited`
+
 #### Scenario: Correcting a no-show the next morning
 
-- **WHEN** a reservation became `visited` overnight, no feedback has been requested yet, and staff mark it `no_show`
-- **THEN** it is `no_show` and no feedback will be requested for it
+- **WHEN** a reservation was marked `visited` last night and staff mark it `no_show` the next morning
+- **THEN** it is `no_show`
 
-### Requirement: A confirmed reservation counts as visited two hours after it starts
+#### Scenario: Correcting a mistaken no-show
 
-The system SHALL move every `confirmed` reservation to `visited` within 15 minutes after its `starts_at` plus two hours. It SHALL NOT move a reservation in any other state.
-
-#### Scenario: Dinner at 8 pm
-
-- **WHEN** a reservation for 20:00 is `confirmed` and it is 22:15
-- **THEN** the reservation is `visited`
-
-#### Scenario: Never confirmed
-
-- **WHEN** a reservation for 20:00 is still `requested` at 23:00
-- **THEN** it stays `requested`
+- **WHEN** staff mark a `no_show` reservation visited
+- **THEN** it is `visited`
 
 ### Requirement: Staff manage reservations in the cloud
 
 The cloud SHALL serve, under `/api/reservations`:
-- a list filtered by date (in the organization's timezone) and optionally by status, ordered by `starts_at`, each entry including the contact's phone and attribution;
+- a list filtered by date (in the organization's timezone) and optionally by status, ordered by `starts_at`, each entry including the contact's phone when known (`null` otherwise) and attribution;
 - reading one reservation;
-- creating one, with `source` `phone`, `walk_in` or `staff`, stored directly as `confirmed`;
-- confirming, declining (with optional reason), cancelling and marking no-show.
+- creating one, with `source` `phone`, `walk_in` or `staff`, stored directly as `confirmed`, with or without a phone;
+- confirming, declining (with optional reason), cancelling, marking visited (`POST /api/reservations/:id/visited`) and marking no-show.
 
 Reading SHALL require `reservations:read` and every change SHALL require `reservations:manage`. The edge box SHALL NOT serve these endpoints.
 
 #### Scenario: Tonight's list
 
 - **WHEN** a manager lists reservations for today
-- **THEN** the response holds today's reservations in time order, in every state, with each guest's phone
+- **THEN** the response holds today's reservations in time order, in every state, with each guest's phone, or `null` for a guest without one
 
 #### Scenario: A phone booking entered by staff
 
 - **WHEN** a manager creates a reservation with `source` `phone`
 - **THEN** it is stored as `confirmed`
 
+#### Scenario: A booking without a phone
+
+- **WHEN** a manager creates a reservation with `source` `staff`, name "Laura", 2 people and no `customer_phone`
+- **THEN** it is stored as `confirmed` and the list shows it with `contact_phone` `null`
+
+#### Scenario: An invalid phone is still refused
+
+- **WHEN** a manager creates a reservation with `customer_phone` `12`
+- **THEN** the response is `400` naming `customer_phone` and nothing is stored
+
 #### Scenario: A user without the permission
 
 - **WHEN** a user without `reservations:manage` confirms a reservation
 - **THEN** the response is `403` and nothing changes
+
+#### Scenario: Marking visited without the permission
+
+- **WHEN** a user with only `reservations:read` posts `/api/reservations/:id/visited`
+- **THEN** the response is `403` and the reservation is unchanged
+
+#### Scenario: Another organization's reservation
+
+- **WHEN** a manager of organization A posts `/api/reservations/:id/visited` for a reservation of organization B
+- **THEN** the response is `404` and B's reservation is unchanged
 
 #### Scenario: On the edge box
 
@@ -108,12 +170,12 @@ Reading SHALL require `reservations:read` and every change SHALL require `reserv
 
 ### Requirement: Staff can look up a contact's history
 
-The cloud SHALL serve `GET /api/contacts` (search by phone or name, paginated) and `GET /api/contacts/:id`, which SHALL return the contact, its first-touch attribution, its reservations newest first, and its feedback. Both SHALL require `reservations:read`.
+The cloud SHALL serve `GET /api/contacts` (search by phone or name, paginated) and `GET /api/contacts/:id`, which SHALL return the contact, its first-touch attribution and its reservations newest first. Both SHALL require `reservations:read`. A reservation SHALL NOT carry a `feedback_requested` field.
 
 #### Scenario: A regular
 
-- **WHEN** a manager opens a contact with three past reservations and two feedback entries
-- **THEN** the response lists all three reservations and both feedback entries
+- **WHEN** a manager opens a contact with three past reservations
+- **THEN** the response lists all three reservations and has no `feedback` field
 
 ### Requirement: Staff set the reservation auto-confirm policy
 
@@ -197,3 +259,26 @@ cap.
 
 - **WHEN** the organization never enabled the policy and the agent requests a table
 - **THEN** the reservation is stored `requested` with `pending_reason` `disabled`
+
+### Requirement: An unmarked reservation is shown as awaiting attendance
+
+The reservations page SHALL show a `requested` or `confirmed` reservation whose `starts_at` is more than two hours past as "Falta marcar asistencia", with the actions "Llegó" and "No llegó". Nothing SHALL change the reservation's state on its own.
+
+#### Scenario: Last night's table nobody marked
+
+- **WHEN** staff open today's page and yesterday's 20:00 reservation is still `confirmed`
+- **THEN** it is shown as "Falta marcar asistencia" with "Llegó" and "No llegó", and it is still `confirmed`
+
+### Requirement: Staff tools can mark a reservation visited
+
+The staff MCP toolset SHALL include `mark_reservation_visited`, taking a reservation id, which marks it visited through `POST /api/reservations/:id/visited`, next to `mark_reservation_no_show`. The customer toolset SHALL NOT include it.
+
+#### Scenario: A manager's assistant marks a visit
+
+- **WHEN** `mark_reservation_visited` is called on the full toolset for a `confirmed` reservation that started 10 minutes ago
+- **THEN** the reservation is `visited`
+
+#### Scenario: On the customer server
+
+- **WHEN** a client calls `mark_reservation_visited` on a server started with the customer toolset
+- **THEN** the call fails as an unknown tool and nothing is sent to the backend
