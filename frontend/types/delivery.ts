@@ -1,4 +1,5 @@
 import type { OrderType } from "./commandItem.ts";
+import type { Channel } from "./reservation.ts";
 
 /** preparing and ready are derived from the kitchen lines; the others are recorded changes. */
 export type DeliveryStatus = "preparing" | "ready" | "out_for_delivery" | "delivered" | "failed";
@@ -28,6 +29,7 @@ export interface DeliveryOrder {
   order_type: OrderType;
   customer_name?: string;
   customer_phone?: string;
+  channel?: Channel;
   delivery_address?: string;
   delivery_lat?: string;
   delivery_lng?: string;

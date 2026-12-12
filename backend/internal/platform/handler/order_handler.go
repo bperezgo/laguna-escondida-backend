@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	openBillError "laguna-escondida/backend/internal/domain/aggregate/open_bill/error"
 	"laguna-escondida/backend/internal/domain/command"
@@ -211,22 +212,49 @@ func (h *OrderHandler) PayOrderHandler(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"message": "Order paid successfully"})
 }
 
-func orderListFilter(c *gin.Context) dto.OrderListFilter {
-	return dto.OrderListFilter{
-		OrderType:     dto.OrderType(c.Query("order_type")),
-		CustomerPhone: c.Query("customer_phone"),
+// orderListFilter refuses a present-but-blank key: an empty filter would list every guest's orders.
+func orderListFilter(c *gin.Context) (dto.OrderListFilter, error) {
+	values := map[string]string{"order_type": c.Query("order_type")}
+	for _, key := range []string{"customer_phone", "identity_channel", "identity_id"} {
+		value, present := c.GetQuery(key)
+		if present && strings.TrimSpace(value) == "" {
+			return dto.OrderListFilter{}, &orderError.ValidationError{Field: key, Reason: "must not be empty"}
+		}
+		values[key] = value
 	}
+	filter := dto.OrderListFilter{
+		OrderType:     dto.OrderType(values["order_type"]),
+		CustomerPhone: values["customer_phone"],
+	}
+	if values["identity_channel"] != "" || values["identity_id"] != "" {
+		filter.Identity = &dto.ChannelIdentity{Channel: values["identity_channel"], ID: values["identity_id"]}
+	}
+	return filter, nil
+}
+
+func respondListError(c *gin.Context, err error, fallback string) {
+	var validation *orderError.ValidationError
+	if errors.As(err, &validation) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validation.Error(), "code": "VALIDATION_ERROR", "field": validation.Field})
+		return
+	}
+	if isValidationError(err) {
+		RespondError(c, err)
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
 }
 
 func (h *OrderHandler) GetAllActiveOpenBillsHandler(c *gin.Context) {
-	openBills, err := h.orderService.GetAllActiveOpenBills(c.Request.Context(), orderListFilter(c))
+	filter, err := orderListFilter(c)
+	if err != nil {
+		respondListError(c, err, "")
+		return
+	}
+	openBills, err := h.orderService.GetAllActiveOpenBills(c.Request.Context(), filter)
 	if err != nil {
 		log.Printf("Error getting active open bills: %v", err)
-		if isValidationError(err) {
-			RespondError(c, err)
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve open bills"})
+		respondListError(c, err, "Failed to retrieve open bills")
 		return
 	}
 
@@ -239,14 +267,15 @@ func (h *OrderHandler) GetAllActiveOpenBillsHandler(c *gin.Context) {
 func (h *OrderHandler) GetClosedOpenBillsTodayHandler(c *gin.Context) {
 	from, to := businessDayRange()
 
-	openBills, err := h.orderService.GetClosedOpenBills(c.Request.Context(), from, to, orderListFilter(c))
+	filter, err := orderListFilter(c)
+	if err != nil {
+		respondListError(c, err, "")
+		return
+	}
+	openBills, err := h.orderService.GetClosedOpenBills(c.Request.Context(), from, to, filter)
 	if err != nil {
 		log.Printf("Error getting closed open bills: %v", err)
-		if isValidationError(err) {
-			RespondError(c, err)
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve closed open bills"})
+		respondListError(c, err, "Failed to retrieve closed open bills")
 		return
 	}
 

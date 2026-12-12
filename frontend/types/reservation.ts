@@ -6,7 +6,9 @@ export type ReservationStatus =
   | "cancelled"
   | "no_show";
 
-export type ReservationSource = "whatsapp" | "phone" | "walk_in" | "staff";
+export type ReservationSource = "agent" | "phone" | "walk_in" | "staff";
+
+export type Channel = "whatsapp" | "instagram" | "messenger" | "tiktok" | "web";
 
 export interface ReservationAttribution {
   source?: string;
@@ -17,6 +19,7 @@ export interface ReservationAttribution {
 }
 
 export interface ReservationOrigin {
+  channel?: Channel;
   channel_id?: string;
   conversation_id?: string;
   attribution?: ReservationAttribution;
@@ -49,7 +52,7 @@ export interface ReservationListResponse {
 
 export type ReservationAction = "confirm" | "decline" | "cancel" | "visited" | "no-show";
 
-/** What staff can create from the web; a whatsapp request only comes from the agent. */
+/** What staff can create from the web; an agent request only comes from the agent. */
 export interface CreateStaffReservationRequest {
   /** Omitted when the guest gave no number. */
   customer_phone?: string;

@@ -266,6 +266,7 @@ func connectWith(t *testing.T, endpoint string, headers map[string]string) (*mcp
 func agentHeaders(key string) map[string]string {
 	return map[string]string{
 		"Authorization":        "Bearer " + key,
+		customerChannelHeader:  "whatsapp",
 		customerPhoneHeader:    callerPhone,
 		customerLocationHeader: insidePin,
 	}
@@ -332,7 +333,7 @@ func TestCustomerDeployment_OrdersCarryTheCallersKeyAndChannelHeaders(t *testing
 
 func TestCustomerDeployment_RefusesCallersWithoutAKey(t *testing.T) {
 	for name, headers := range map[string]map[string]string{
-		"no key":        {customerPhoneHeader: callerPhone},
+		"no key":        {customerChannelHeader: "whatsapp", customerPhoneHeader: callerPhone},
 		"a staff token": {"Authorization": "Bearer " + staffJWT},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -381,6 +382,7 @@ func (s *switchableKey) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	key, _ := s.key.Load().(string)
 	r.Header.Set("Authorization", "Bearer "+key)
+	r.Header.Set(customerChannelHeader, "whatsapp")
 	r.Header.Set(customerPhoneHeader, callerPhone)
 	return s.next.RoundTrip(r)
 }

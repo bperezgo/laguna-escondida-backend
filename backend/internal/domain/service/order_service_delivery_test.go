@@ -676,6 +676,28 @@ func TestOrderService_OrderLists_RejectInvalidFilter(t *testing.T) {
 	}
 }
 
+func TestOrderService_OrderLists_RejectBlankIdentityBeforeTheRepository(t *testing.T) {
+	for name, identity := range map[string]*dto.ChannelIdentity{
+		"both empty":    {},
+		"empty id":      {Channel: "whatsapp"},
+		"empty channel": {ID: "CO.123"},
+		"unknown":       {Channel: "sms", ID: "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := createTestContext()
+			openBills := mocks.NewMockOpenBillRepository(t)
+			service := createTestService(t, mocks.NewMockProductRepository(t), openBills, nil, nil)
+			filter := dto.OrderListFilter{Identity: identity}
+
+			_, activeErr := service.GetAllActiveOpenBills(ctx, filter)
+			_, closedErr := service.GetClosedOpenBills(ctx, time.Now(), time.Now(), filter)
+
+			require.Error(t, activeErr)
+			require.Error(t, closedErr)
+		})
+	}
+}
+
 // The handler runs after the soft-delete, so it must read the order including deleted rows;
 // the open-only read found nothing and the voided lines stayed on the live board.
 func TestOrderService_HandleOrderDeletedSSE_CancelsVoidedLinesOnBoard(t *testing.T) {

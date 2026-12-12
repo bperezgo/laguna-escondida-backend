@@ -77,6 +77,7 @@ Every list and every transition returns orders in this shape. It carries **no am
   "order_type": "delivery",
   "customer_name": "Ana",
   "customer_phone": "+573005551234",
+  "channel": "whatsapp",
   "delivery_address": "Calle 10 # 5-20, apto 301",
   "delivery_lat": "4.711000",
   "delivery_lng": "-74.072100",
@@ -97,6 +98,8 @@ Every list and every transition returns orders in this shape. It carries **no am
 
 | Field              | Notes                                                                                   |
 | ------------------ | --------------------------------------------------------------------------------------- |
+| `customer_phone`   | Absent when an agent took the order without a phone (the guest is known by `channel` only) |
+| `channel`          | The channel an agent order came from: `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`. Absent for orders not taken by the agent |
 | `delivery_status`  | See [Delivery status](#delivery-status)                                                 |
 | `status_since`     | When it entered its current status: the change's instant, `ready_at` for `ready`, `paid_at` for `preparing` |
 | `courier`          | Absent until the order first goes out. `user_id` is absent for a third party            |

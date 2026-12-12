@@ -909,6 +909,35 @@ curl -X POST "$BASE_URL/orders" \
   }'
 ```
 
+### Create an Agent Order for a Guest Without a Phone
+
+The customer agent (API key of an agent user) may identify the guest by their messaging user id instead of a phone. The order is linked to that guest's contact and answers `contact_id` and `origin.channel`; the user id itself is never returned. Staff sending only `customer_identity` get `400` naming `customer_phone`:
+
+```bash
+curl -X POST "$BASE_URL/orders" \
+  -H "Authorization: Bearer $AGENT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "open_bill_id": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d70",
+    "temporal_identifier": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d71",
+    "order_type": "takeaway",
+    "customer_name": "Ana Gómez",
+    "customer_identity": { "channel": "whatsapp", "id": "CO.1708865504238704" },
+    "products": [
+      { "open_bill_product_id": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d72", "product_id": "PRODUCT_ID", "quantity": 2 }
+    ]
+  }'
+# 201 {"id":"019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d70","order_type":"takeaway","contact_id":"019a1f3c-0000-7000-8000-00000000a001","origin":{"channel":"whatsapp"},"payment_strategy":"wompi",...}
+
+# That guest's active orders
+curl -G "$BASE_URL/orders" -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "identity_channel=whatsapp" --data-urlencode "identity_id=CO.1708865504238704"
+
+# A blank filter is refused, never read as "everything"
+curl -G "$BASE_URL/orders" -H "Authorization: Bearer $TOKEN" --data-urlencode "customer_phone="
+# 400 {"error":"invalid customer_phone: must not be empty","code":"VALIDATION_ERROR","field":"customer_phone"}
+```
+
 ### List Delivery Orders (unpaid, and paid today)
 
 ```bash
@@ -1189,11 +1218,11 @@ curl -X POST "$BASE_URL/reservations" \
   -H "Authorization: Bearer $AGENT_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"customer_identity": {"channel": "whatsapp", "id": "CO.1708865504238704"}, "name": "Ana", "party_size": 2,
-       "starts_at": "2026-12-07T20:00:00-05:00", "source": "whatsapp", "origin": {"channel_id": "ch_1"}}'
+       "starts_at": "2026-12-07T20:00:00-05:00", "source": "agent", "origin": {"channel_id": "ch_1"}}'
 # 201 {..."contact_phone":null...}
 # List: ?identity_channel=whatsapp&identity_id=CO.1708865504238704&from=...; cancel: {"customer_identity": {"channel": "whatsapp", "id": "..."}}
 # Neither customer_phone nor customer_identity: 400 {..."field":"customer_phone"}
-# An instagram identity on a whatsapp reservation: 400 {..."field":"customer_identity.channel"}
+# An instagram identity books too: 201 {..."source":"agent","origin":{"channel":"instagram"...}}
 ```
 
 ### Request a Table as the Agent (confirmed or requested, as the policy decides)
@@ -1207,7 +1236,7 @@ curl -X POST "$BASE_URL/reservations" \
     "name": "Ana",
     "party_size": 6,
     "starts_at": "2026-11-09T20:00:00-05:00",
-    "source": "whatsapp",
+    "source": "agent",
     "origin": {
       "channel_id": "ch_1",
       "conversation_id": "conv_9",

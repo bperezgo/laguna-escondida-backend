@@ -34,6 +34,7 @@ type OrderCreated struct {
 	CustomerName   *string         `json:"customer_name,omitempty"`
 	CustomerPhone  *string         `json:"customer_phone,omitempty"`
 	DeliveryZoneID *string         `json:"delivery_zone_id,omitempty"`
+	Channel        *string         `json:"channel,omitempty"`
 }
 
 type OrderPaid struct {
@@ -44,6 +45,7 @@ type OrderPaid struct {
 	CustomerName   *string         `json:"customer_name,omitempty"`
 	CustomerPhone  *string         `json:"customer_phone,omitempty"`
 	DeliveryZoneID *string         `json:"delivery_zone_id,omitempty"`
+	Channel        *string         `json:"channel,omitempty"`
 }
 
 type ReservationRequested struct {
@@ -54,6 +56,7 @@ type ReservationRequested struct {
 	StartsAt      time.Time                 `json:"starts_at"`
 	Source        ReservationSource         `json:"source"`
 	PendingReason *ReservationPendingReason `json:"pending_reason,omitempty"`
+	Channel       *string                   `json:"channel,omitempty"`
 }
 
 type ConfirmedBy string
@@ -72,6 +75,7 @@ type ReservationConfirmed struct {
 	Source        ReservationSource         `json:"source"`
 	PendingReason *ReservationPendingReason `json:"pending_reason,omitempty"`
 	ConfirmedBy   ConfirmedBy               `json:"confirmed_by"`
+	Channel       *string                   `json:"channel,omitempty"`
 }
 
 // StoredEvent is an event as persisted; Payload is the concrete event's JSON.

@@ -13,6 +13,7 @@ import {
   isOverdue,
   matchesFilter,
   shiftDay,
+  sourceLabel,
   startsAtInZone,
   summarize,
   whatsappLink,
@@ -26,7 +27,7 @@ const reservation = (overrides: Partial<Reservation>): Reservation => ({
   party_size: 4,
   // 8 pm in Bogotá on 9 Nov.
   starts_at: "2026-11-10T01:00:00Z",
-  source: "whatsapp",
+  source: "agent",
   status: "requested",
   origin: {},
   created_at: "2026-11-09T15:00:00Z",
@@ -217,4 +218,10 @@ test("a guest without a phone has no call or WhatsApp link", () => {
     tel: "tel:+573005551234",
     whatsapp: "https://wa.me/573005551234",
   });
+});
+
+test("a reservation's source reads with its channel", () => {
+  assert.equal(sourceLabel(reservation({ source: "agent", origin: { channel: "instagram" } })), "Agente · Instagram");
+  assert.equal(sourceLabel(reservation({ source: "agent", origin: {} })), "Agente · WhatsApp");
+  assert.equal(sourceLabel(reservation({ source: "phone" })), "Teléfono");
 });

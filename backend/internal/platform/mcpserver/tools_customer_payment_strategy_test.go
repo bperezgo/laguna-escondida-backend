@@ -31,7 +31,7 @@ func TestCreateDeliveryOrder_AManualOrderComesWithInstructionsAndNoLink(t *testi
 		order.OrderFulfillment = manualPayment(expires, false)
 		backend.writeJSON(w, http.StatusCreated, order)
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}}})
 
@@ -55,7 +55,7 @@ func TestGetMyOrders_AManualOrderBeingChecked(t *testing.T) {
 	backend.orders = []*fakeOrder{
 		{ID: uuid.NewString(), Phone: callerPhone, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC().Add(-5 * time.Minute), Payment: manualPayment(expires, true)},
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -78,7 +78,7 @@ func TestGetMyOrders_AnExpiredManualOrderHasNoInstructions(t *testing.T) {
 		{ID: uuid.NewString(), Phone: callerPhone, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC().Add(-time.Hour), Expired: true,
 			Payment: manualPayment(time.Now().UTC().Add(-time.Minute), false)},
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
@@ -107,7 +107,7 @@ func TestGetOrderingAvailability_ReportsThePaymentStrategy(t *testing.T) {
 
 func TestCustomerTools_DescriptionsTellTheManualRules(t *testing.T) {
 	backend := newFakeBackend(t)
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 	tools, err := cs.ListTools(t.Context(), nil)
 	require.NoError(t, err)
 	descriptions := map[string]string{}
@@ -130,7 +130,7 @@ func TestCreateDeliveryOrder_TheTermsFlagReachesTheBackendAndTheQRComesBack(t *t
 		order.OrderType = dto.OrderTypeTakeaway
 		backend.writeJSON(w, http.StatusCreated, order)
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
 		"order_type": "takeaway", "payment_terms_accepted": true, "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}},
@@ -149,7 +149,7 @@ func TestCreateDeliveryOrder_WithoutTheFlagTheBackendIsToldNo(t *testing.T) {
 		order.OrderType = dto.OrderTypeTakeaway
 		backend.writeJSON(w, http.StatusCreated, order)
 	}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "create_delivery_order", map[string]any{"order_type": "takeaway", "lines": []map[string]any{{"product_id": "prod-Bandeja", "quantity": 1}}})
 
@@ -179,7 +179,7 @@ func TestGetMyOrders_AnAwaitingOrderShowsItsQR(t *testing.T) {
 		ID: uuid.NewString(), Phone: callerPhone, Type: dto.OrderTypeTakeaway, CreatedAt: time.Now().UTC().Add(-time.Minute),
 		PaymentURL: "https://checkout.wompi.co/l/wl_A", PaymentQRURL: "https://api.example.com/api/payments/qr/tok-A",
 	}}
-	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234"})
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
 
 	text, isErr := call(t, cs, "get_my_orders", nil)
 

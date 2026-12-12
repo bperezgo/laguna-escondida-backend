@@ -33,7 +33,7 @@ export const ORDER_TYPE_LABELS: Record<NotificationOrderType, string> = {
 };
 
 export const SOURCE_LABELS: Record<NotificationReservationSource, string> = {
-  whatsapp: "WhatsApp",
+  agent: "Agente",
   phone: "Teléfono",
   walk_in: "Sin reserva",
   staff: "Personal",
@@ -76,7 +76,7 @@ function labelsOf<K extends string>(values: readonly K[] | undefined, labels: Re
   return (values ?? []).map((v) => labels[v] ?? v);
 }
 
-/** "Reserva por confirmar · WhatsApp · Mínimo de personas: 6" */
+/** "Reserva por confirmar · Agente · Mínimo de personas: 6" */
 export function ruleSummary(rule: Pick<NotificationRule, "event" | "conditions">): string {
   const c = rule.conditions ?? {};
   const parts = [

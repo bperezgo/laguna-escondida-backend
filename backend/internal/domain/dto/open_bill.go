@@ -36,6 +36,7 @@ type OrderFulfillment struct {
 	DeliveryLat     *decimal.Decimal `json:"delivery_lat,omitempty"`
 	DeliveryLng     *decimal.Decimal `json:"delivery_lng,omitempty"`
 	DeliveryZoneID  *string          `json:"delivery_zone_id,omitempty"`
+	ContactID       *string          `json:"contact_id,omitempty"`
 	DeliveryMapURL  *string          `json:"delivery_map_url,omitempty"`
 	// DeliveryFee is the zone's fee when the order was created, ICO included; nil unless delivery.
 	// It is part of total_amount but never a line.
@@ -160,12 +161,15 @@ type OrderContactRequest struct {
 	DeliveryAddress *string   `json:"delivery_address,omitempty"`
 	DeliveryLat     *string   `json:"delivery_lat,omitempty"`
 	DeliveryLng     *string   `json:"delivery_lng,omitempty"`
+	// CustomerIdentity is honored for agent callers only; staff orders need a phone.
+	CustomerIdentity *ChannelIdentity `json:"customer_identity,omitempty"`
 }
 
 // OrderListFilter narrows the order lists; zero values mean no filter.
 type OrderListFilter struct {
 	OrderType     OrderType
 	CustomerPhone string
+	Identity      *ChannelIdentity
 }
 
 type OrderProductItem struct {

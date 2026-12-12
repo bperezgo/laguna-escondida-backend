@@ -193,6 +193,11 @@ func (a *Aggregate) RestoreFulfillment(fulfillment Fulfillment) {
 	a.fulfillment = fulfillment
 }
 
+// LinkContact ties the order to the guest's contact; set at creation, before the first write.
+func (a *Aggregate) LinkContact(contactID string) {
+	a.fulfillment.contactID = &contactID
+}
+
 // UpdateProducts keeps the fee recorded at creation, whatever the zone charges now.
 func (a *Aggregate) UpdateProducts(products []*OpenBillProduct, linesTotal decimal.Decimal) {
 	a.products = products

@@ -41,7 +41,7 @@ func NewMarketingEventService(outbox ports.MarketingEventOutbox, organizations p
 }
 
 func (s *MarketingEventService) RecordOrder(ctx context.Context, eventType dto.MarketingEventType, subject dto.MarketingOrderSubject) error {
-	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
+	if !s.reachable(ctx, eventType, subject) {
 		return nil
 	}
 	org, loc, ok, err := s.organization(ctx)
@@ -70,7 +70,7 @@ func (s *MarketingEventService) RecordOrder(ctx context.Context, eventType dto.M
 
 // RecordDelivery records one delivery-progress notification; nothing goes to /backend/events.
 func (s *MarketingEventService) RecordDelivery(ctx context.Context, eventType dto.MarketingEventType, subject dto.MarketingOrderSubject, progress dto.MarketingDeliveryProgress) error {
-	if subject.Origin == nil || subject.Origin.ChannelID == nil || subject.CustomerPhone == nil {
+	if !s.reachable(ctx, eventType, subject) {
 		return nil
 	}
 	_, loc, ok, err := s.organization(ctx)
@@ -82,6 +82,20 @@ func (s *MarketingEventService) RecordDelivery(ctx context.Context, eventType dt
 		return fmt.Errorf("%w: %w", domainError.ErrMarketingEventRecordError, err)
 	}
 	return s.append(ctx, notification)
+}
+
+// reachable is false for an order marketing-app never saw (no channel, silently) or whose guest it
+// could not find by phone, contact id or user id (logged).
+func (s *MarketingEventService) reachable(ctx context.Context, eventType dto.MarketingEventType, subject dto.MarketingOrderSubject) bool {
+	if subject.Origin == nil || subject.Origin.ChannelID == nil {
+		return false
+	}
+	if (subject.CustomerPhone != nil && *subject.CustomerPhone != "") || subject.Origin.MarketingContactID != nil || subject.Origin.UserID != nil {
+		return true
+	}
+	s.logger.WarnContext(ctx, "skipped an order event: the guest has no phone, contact id or user id",
+		slog.String("order_id", subject.OrderID), slog.String("type", string(eventType)))
+	return false
 }
 
 func (s *MarketingEventService) RecordReservation(ctx context.Context, reservation *dto.Reservation, at time.Time) error {
@@ -119,16 +133,17 @@ func (s *MarketingEventService) RecordReservationAttendance(ctx context.Context,
 // unreachableGuest: marketing-app finds the guest by phone or by its own contact id; with neither the
 // event could not be delivered, so it is skipped and the reservation change goes ahead.
 func (s *MarketingEventService) unreachableGuest(ctx context.Context, reservation *dto.Reservation, eventType dto.MarketingEventType) bool {
-	if (reservation.ContactPhone != nil && *reservation.ContactPhone != "") || reservation.Origin.MarketingContactID != nil {
+	if (reservation.ContactPhone != nil && *reservation.ContactPhone != "") || reservation.Origin.MarketingContactID != nil ||
+		marketingEvent.ReservationUserID(reservation) != nil {
 		return false
 	}
-	s.logger.WarnContext(ctx, "skipped a reservation event: the guest has neither phone nor contact id",
+	s.logger.WarnContext(ctx, "skipped a reservation event: the guest has no phone, contact id or user id",
 		slog.String("reservation_id", reservation.ID), slog.String("type", string(eventType)))
 	return true
 }
 
 func (s *MarketingEventService) RecordReservationCreated(ctx context.Context, reservation *dto.Reservation, at time.Time) error {
-	if reservation.Source == dto.ReservationSourceWhatsApp && reservation.Status == dto.ReservationStatusConfirmed {
+	if reservation.Source == dto.ReservationSourceAgent && reservation.Status == dto.ReservationStatusConfirmed {
 		return nil
 	}
 	return s.RecordReservation(ctx, reservation, at)

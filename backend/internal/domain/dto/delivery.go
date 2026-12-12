@@ -97,6 +97,7 @@ type DeliveryOrder struct {
 	OrderType          OrderType              `json:"order_type"`
 	CustomerName       *string                `json:"customer_name,omitempty"`
 	CustomerPhone      *string                `json:"customer_phone,omitempty"`
+	Channel            *string                `json:"channel,omitempty"`
 	DeliveryAddress    *string                `json:"delivery_address,omitempty"`
 	DeliveryLat        *decimal.Decimal       `json:"delivery_lat,omitempty"`
 	DeliveryLng        *decimal.Decimal       `json:"delivery_lng,omitempty"`

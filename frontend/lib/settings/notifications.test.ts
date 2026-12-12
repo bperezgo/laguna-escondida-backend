@@ -79,7 +79,7 @@ test("every event and value has its Spanish label", () => {
   });
   assert.deepEqual(ORDER_TYPE_LABELS, { dine_in: "En mesa", takeaway: "Para llevar", delivery: "Domicilio" });
   assert.deepEqual(SOURCE_LABELS, {
-    whatsapp: "WhatsApp",
+    agent: "Agente",
     phone: "Teléfono",
     walk_in: "Sin reserva",
     staff: "Personal",
@@ -106,8 +106,8 @@ test("each condition value in the API doc has a label", () => {
 test("a rule reads as its event and labelled conditions", () => {
   assert.equal(ruleSummary(rule({ conditions: { order_types: ["delivery"] } })), "Pedido pagado · Domicilio");
   assert.equal(
-    ruleSummary(rule({ event: "reservation.requested", conditions: { sources: ["whatsapp"], min_party_size: 6 } })),
-    "Reserva por confirmar · WhatsApp · Mínimo de personas: 6",
+    ruleSummary(rule({ event: "reservation.requested", conditions: { sources: ["agent"], min_party_size: 6 } })),
+    "Reserva por confirmar · Agente · Mínimo de personas: 6",
   );
   assert.equal(ruleSummary(rule({ event: "order.created" })), "Pedido creado");
 });

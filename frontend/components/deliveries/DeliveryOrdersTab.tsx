@@ -22,6 +22,7 @@ import {
   type BoardAction,
 } from "@/lib/deliveries/board";
 import { printSlip } from "@/lib/deliveries/printSlip";
+import { CHANNEL_LABEL } from "@/lib/reservations/reservations";
 import { usePolling } from "@/lib/deliveries/usePolling";
 import { useNow } from "@/lib/kitchen/useNow";
 import { formatDateTime } from "@/lib/format";
@@ -196,11 +197,23 @@ function OrderCard({ order, now, busy, canManage, onAction, onHistory, onPrint }
           {order.order_type === "delivery" ? "Domicilio" : "Para llevar"} · {timeInStatus(order.status_since, new Date(now))}
         </span>
       </div>
-      {order.customer_name && <div>{order.customer_name}</div>}
-      {order.customer_phone && (
+      {(order.customer_name || order.channel) && (
+        <div>
+          {order.customer_name}
+          {order.channel && (
+            <span style={{ color: "var(--color-text-secondary)" }}>
+              {order.customer_name ? " · " : ""}
+              {CHANNEL_LABEL[order.channel]}
+            </span>
+          )}
+        </div>
+      )}
+      {order.customer_phone ? (
         <a href={telLink(order.customer_phone)} style={{ color: "var(--color-primary)" }}>
           {order.customer_phone}
         </a>
+      ) : (
+        <div style={{ color: "var(--color-text-secondary)" }}>Sin teléfono</div>
       )}
       {order.delivery_address && (
         <div style={{ fontSize: "0.9rem" }}>

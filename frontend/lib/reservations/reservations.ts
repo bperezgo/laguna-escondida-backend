@@ -1,5 +1,6 @@
 import { todayInBusinessTz } from "../format.ts";
 import type {
+  Channel,
   Reservation,
   ReservationAction,
   ReservationSource,
@@ -16,11 +17,24 @@ export const STATUS_LABEL: Record<ReservationStatus, string> = {
 };
 
 export const SOURCE_LABEL: Record<ReservationSource, string> = {
-  whatsapp: "WhatsApp",
+  agent: "Agente",
   phone: "Teléfono",
   walk_in: "En el local",
   staff: "Personal",
 };
+
+export const CHANNEL_LABEL: Record<Channel, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  messenger: "Messenger",
+  tiktok: "TikTok",
+  web: "Web",
+};
+
+export function sourceLabel(r: Reservation): string {
+  if (r.source !== "agent") return SOURCE_LABEL[r.source];
+  return `${SOURCE_LABEL.agent} · ${CHANNEL_LABEL[r.origin.channel ?? "whatsapp"]}`;
+}
 
 export type StatusFilter = "all" | "requested" | "confirmed" | "visited" | "closed";
 

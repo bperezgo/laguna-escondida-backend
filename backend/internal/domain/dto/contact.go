@@ -15,6 +15,10 @@ type Attribution struct {
 type Origin struct {
 	ChannelID      *string `json:"channel_id,omitempty"`
 	ConversationID *string `json:"conversation_id,omitempty"`
+	// Channel is the messaging channel the guest wrote from; set by the server for agent callers only.
+	Channel *string `json:"channel,omitempty"`
+	// UserID is the guest's id on Channel; never serialized.
+	UserID *string `json:"-"`
 	// MarketingContactID is Encargado's contact, not the POS contact.
 	MarketingContactID *string      `json:"marketing_contact_id,omitempty"`
 	Attribution        *Attribution `json:"attribution,omitempty"`
@@ -25,6 +29,7 @@ type Origin struct {
 type OriginRequest struct {
 	ChannelID          *string             `json:"channel_id,omitempty"`
 	ConversationID     *string             `json:"conversation_id,omitempty"`
+	Channel            *string             `json:"channel,omitempty"`
 	MarketingContactID *string             `json:"marketing_contact_id,omitempty"`
 	Attribution        *AttributionRequest `json:"attribution,omitempty"`
 }

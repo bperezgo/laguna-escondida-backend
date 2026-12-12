@@ -45,7 +45,7 @@ func (c *cloud) staffReservation(r *restaurant, phone, name, startsAt string) dt
 func (c *cloud) agentReservation(r *restaurant, phone, name, startsAt string) dto.Reservation {
 	c.t.Helper()
 	resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
-		"customer_phone": phone, "name": name, "party_size": 6, "starts_at": startsAt, "source": "whatsapp",
+		"customer_phone": phone, "name": name, "party_size": 6, "starts_at": startsAt, "source": "agent",
 		"origin": map[string]any{"channel_id": "ch_1", "conversation_id": "conv_9", "ctwa_clid": "ARAkLk",
 			"attribution": map[string]any{"source": "meta_ctwa", "ad_id": "120210000000001", "clicked_at": "yesterday"}},
 	})
@@ -211,7 +211,7 @@ func TestAgentBooksListsAndCancelsByIdentity(t *testing.T) {
 	const mineID, theirsID = "CO.1708865504238704", "CO.1869986527527817"
 	book := func(userID, name string) dto.Reservation {
 		resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
-			"customer_identity": whatsAppIdentity(userID), "name": name, "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+			"customer_identity": whatsAppIdentity(userID), "name": name, "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "agent",
 			"origin": map[string]any{"channel_id": "ch_1"},
 		})
 		require.Equal(t, http.StatusCreated, resp.status, string(resp.body))
@@ -226,7 +226,7 @@ func TestAgentBooksListsAndCancelsByIdentity(t *testing.T) {
 	assert.Equal(t, first.ContactID, second.ContactID, "one contact per channel identity")
 
 	neither := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
-		"name": "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+		"name": "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "agent",
 	})
 	assert.Equal(t, http.StatusBadRequest, neither.status, string(neither.body))
 
@@ -250,18 +250,40 @@ func TestAgentBooksListsAndCancelsByIdentity(t *testing.T) {
 	require.Equal(t, http.StatusOK, own.status, string(own.body))
 }
 
-func TestAgentBookingFromInstagramRefused(t *testing.T) {
+func TestAgentBookingFromInstagram(t *testing.T) {
+	c := newCloud(t)
+	r := c.newRestaurant()
+	const instagramID = "17841400000000000"
+
+	resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
+		"customer_identity": map[string]any{"channel": "instagram", "id": instagramID},
+		"name":              "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "agent",
+		"origin": map[string]any{"channel_id": "ch_1"},
+	})
+
+	require.Equal(t, http.StatusCreated, resp.status, string(resp.body))
+	var created dto.Reservation
+	resp.decode(t, &created)
+	assert.Equal(t, dto.ReservationSourceAgent, created.Source)
+	require.NotNil(t, created.Origin.Channel)
+	assert.Equal(t, "instagram", *created.Origin.Channel)
+	assert.NotContains(t, string(resp.body), instagramID, "the guest's user id never reaches a response")
+}
+
+func TestAgentBookingLegacyWhatsAppSourceIsStoredAsAgent(t *testing.T) {
 	c := newCloud(t)
 	r := c.newRestaurant()
 
 	resp := c.withKey(r.agentKey, http.MethodPost, "/api/reservations", map[string]any{
-		"customer_identity": map[string]any{"channel": "instagram", "id": "17841400000000000"},
-		"name":              "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
+		"customer_phone": "573005551234", "name": "Ana", "party_size": 2, "starts_at": at(localDay(t, 1), 20, 0), "source": "whatsapp",
 		"origin": map[string]any{"channel_id": "ch_1"},
 	})
 
-	require.Equal(t, http.StatusBadRequest, resp.status, string(resp.body))
-	assert.Contains(t, string(resp.body), `"field":"customer_identity.channel"`)
+	require.Equal(t, http.StatusCreated, resp.status, string(resp.body))
+	var created dto.Reservation
+	resp.decode(t, &created)
+	assert.Equal(t, dto.ReservationSourceAgent, created.Source)
+	assert.Equal(t, "whatsapp", *created.Origin.Channel)
 }
 
 func TestContacts_ARegularsHistory(t *testing.T) {

@@ -224,8 +224,8 @@ Response `200 OK`: the rule object.
 | `reservation.confirmed` | A reservation becomes `confirmed`, at creation or by a transition    | `sources`, `confirmed_by`, `min_party_size` |
 
 - `order_types`: `dine_in`, `takeaway`, `delivery`.
-- `sources`: the reservation sources: `whatsapp`, `phone`, `walk_in`, `staff`.
-- `confirmed_by`: `staff` or `auto` (a WhatsApp reservation stored `confirmed` at creation is `auto`).
+- `sources`: the reservation sources: `agent`, `phone`, `walk_in`, `staff`. The old value "whatsapp" is still accepted for one release and stored as "agent".
+- `confirmed_by`: `staff` or `auto` (an agent reservation stored `confirmed` at creation is `auto`).
 - `min_party_size`: a positive integer; matches parties at least that large.
 
 A rule matches when every condition it sets holds. A list matches when it contains the event's value; an empty or missing list matches any value.

@@ -120,7 +120,7 @@ func (c *StaffNotificationConsumer) buildMessage(ctx context.Context, event dto.
 		if err != nil {
 			return dto.StaffMessage{}, err
 		}
-		return buildOrderMessage(title, staffOrderFacts{e.Subject, e.OrderType, e.Total, e.CustomerName, e.CustomerPhone, zone}, currency, e.Time, loc), nil
+		return buildOrderMessage(title, staffOrderFacts{e.Subject, e.OrderType, e.Total, e.CustomerName, e.CustomerPhone, zone, e.Channel}, currency, e.Time, loc), nil
 	case dto.DomainEventOrderPaid:
 		e, err := eventconsumer.Decode[dto.OrderPaid](event)
 		if err != nil {
@@ -130,19 +130,19 @@ func (c *StaffNotificationConsumer) buildMessage(ctx context.Context, event dto.
 		if err != nil {
 			return dto.StaffMessage{}, err
 		}
-		return buildOrderMessage(title, staffOrderFacts{e.Subject, e.OrderType, e.Total, e.CustomerName, e.CustomerPhone, zone}, currency, e.Time, loc), nil
+		return buildOrderMessage(title, staffOrderFacts{e.Subject, e.OrderType, e.Total, e.CustomerName, e.CustomerPhone, zone, e.Channel}, currency, e.Time, loc), nil
 	case dto.DomainEventReservationRequested:
 		e, err := eventconsumer.Decode[dto.ReservationRequested](event)
 		if err != nil {
 			return dto.StaffMessage{}, err
 		}
-		return buildReservationMessage(title, staffReservationFacts{e.GuestName, e.PartySize, e.StartsAt, e.Source, e.PendingReason}, e.Time, loc), nil
+		return buildReservationMessage(title, staffReservationFacts{e.GuestName, e.PartySize, e.StartsAt, e.Source, e.PendingReason, e.Channel}, e.Time, loc), nil
 	case dto.DomainEventReservationConfirmed:
 		e, err := eventconsumer.Decode[dto.ReservationConfirmed](event)
 		if err != nil {
 			return dto.StaffMessage{}, err
 		}
-		return buildReservationMessage(title, staffReservationFacts{e.GuestName, e.PartySize, e.StartsAt, e.Source, e.PendingReason}, e.Time, loc), nil
+		return buildReservationMessage(title, staffReservationFacts{e.GuestName, e.PartySize, e.StartsAt, e.Source, e.PendingReason, e.Channel}, e.Time, loc), nil
 	}
 	return dto.StaffMessage{}, fmt.Errorf("staff notifications do not handle event %q", event.Name)
 }

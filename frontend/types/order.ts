@@ -1,4 +1,5 @@
 import { Product } from "./product";
+import type { Channel } from "./reservation";
 import { OpenBillProductStatus, OrderType } from "./commandItem";
 
 // Table/Customer related types
@@ -43,6 +44,7 @@ export interface OpenBill {
   order_type?: OrderType;
   customer_name?: string | null;
   customer_phone?: string | null;
+  origin?: { channel?: Channel };
   delivery_address?: string | null;
   delivery_lat?: string | null;
   delivery_lng?: string | null;

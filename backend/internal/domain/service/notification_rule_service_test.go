@@ -119,13 +119,64 @@ func TestNotificationRuleService_Create_ReservationConditionsAccepted(t *testing
 	_, err := svc.Create(notifCtx(), &dto.CreateNotificationRuleRequest{
 		ChannelID: "c1", Event: dto.NotificationEventReservationConfirmed,
 		Conditions: dto.NotificationConditions{
-			Sources:      []dto.ReservationSource{dto.ReservationSourceWhatsApp},
+			Sources:      []dto.ReservationSource{dto.ReservationSourceAgent},
 			ConfirmedBy:  []dto.ConfirmedBy{dto.ConfirmedByAuto, dto.ConfirmedByStaff},
 			MinPartySize: ptr(8),
 		},
 	})
 
 	require.NoError(t, err)
+}
+
+func TestNotificationRuleService_Save_SourcesAgent(t *testing.T) {
+	svc, rules, channels := newRuleService(t)
+	channels.EXPECT().FindByID(mock.Anything, "c1").Return(storedChannel("c1", "A"), nil).Once()
+	rules.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+
+	got, err := svc.Create(notifCtx(), &dto.CreateNotificationRuleRequest{
+		ChannelID: "c1", Event: dto.NotificationEventReservationRequested,
+		Conditions: dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceAgent, dto.ReservationSourcePhone}},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []dto.ReservationSource{dto.ReservationSourceAgent, dto.ReservationSourcePhone}, got.Conditions.Sources)
+}
+
+func TestNotificationRuleService_Save_LegacyWhatsAppNormalized(t *testing.T) {
+	legacy := []dto.ReservationSource{dto.ReservationSourceLegacyWhatsApp, dto.ReservationSourcePhone}
+	want := []dto.ReservationSource{dto.ReservationSourceAgent, dto.ReservationSourcePhone}
+
+	t.Run("create", func(t *testing.T) {
+		svc, rules, channels := newRuleService(t)
+		channels.EXPECT().FindByID(mock.Anything, "c1").Return(storedChannel("c1", "A"), nil).Once()
+		rules.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+
+		got, err := svc.Create(notifCtx(), &dto.CreateNotificationRuleRequest{
+			ChannelID: "c1", Event: dto.NotificationEventReservationRequested, Conditions: dto.NotificationConditions{Sources: legacy},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got.Conditions.Sources)
+	})
+	t.Run("update", func(t *testing.T) {
+		svc, rules, _ := newRuleService(t)
+		rules.EXPECT().FindByID(mock.Anything, "r1").Return(storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{}), nil).Once()
+		rules.EXPECT().Update(mock.Anything, mock.Anything).Return(nil).Once()
+
+		got, err := svc.Update(notifCtx(), "r1", &dto.UpdateNotificationRuleRequest{Conditions: &dto.NotificationConditions{Sources: legacy}})
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got.Conditions.Sources)
+	})
+}
+
+func TestNotificationRuleService_Save_UnknownSource(t *testing.T) {
+	svc, _, _ := newRuleService(t)
+	_, err := svc.Create(notifCtx(), &dto.CreateNotificationRuleRequest{
+		ChannelID: "c1", Event: dto.NotificationEventReservationRequested,
+		Conditions: dto.NotificationConditions{Sources: []dto.ReservationSource{"instagram"}},
+	})
+	requireFieldError(t, err, "conditions.sources")
 }
 
 func TestNotificationRuleService_Create_ChannelOfAnotherOrganization(t *testing.T) {
@@ -291,17 +342,17 @@ func TestNotificationRule_Matches(t *testing.T) {
 		{"empty list matches any", storedRule(dto.NotificationEventOrderPaid, dto.NotificationConditions{OrderTypes: []dto.OrderType{}}), order(dto.OrderTypeDineIn), true},
 		{"other event", storedRule(dto.NotificationEventOrderCreated, dto.NotificationConditions{}), order(dto.OrderTypeDineIn), false},
 		{"condition without subject value", storedRule(dto.NotificationEventOrderPaid, dto.NotificationConditions{OrderTypes: []dto.OrderType{dto.OrderTypeDelivery}}), dto.NotificationSubject{Event: dto.NotificationEventOrderPaid}, false},
-		{"auto confirmed matches auto", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourceWhatsApp, &auto, 2), true},
+		{"auto confirmed matches auto", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourceAgent, &auto, 2), true},
 		{"staff confirmed against auto rule", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourcePhone, &staff, 2), false},
 		{"confirmed_by without value", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourcePhone, nil, 2), false},
-		{"source in list", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceWhatsApp, dto.ReservationSourcePhone}}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourcePhone, nil, 2), true},
-		{"source not in list", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceWhatsApp}}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceStaff, nil, 2), false},
-		{"source without value", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceWhatsApp}}), dto.NotificationSubject{Event: dto.NotificationEventReservationRequested}, false},
-		{"party of 10 against min 8", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceWhatsApp, nil, 10), true},
-		{"party of exactly min", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceWhatsApp, nil, 8), true},
-		{"party below min", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceWhatsApp, nil, 7), false},
+		{"source in list", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceAgent, dto.ReservationSourcePhone}}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourcePhone, nil, 2), true},
+		{"source not in list", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceAgent}}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceStaff, nil, 2), false},
+		{"source without value", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceAgent}}), dto.NotificationSubject{Event: dto.NotificationEventReservationRequested}, false},
+		{"party of 10 against min 8", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceAgent, nil, 10), true},
+		{"party of exactly min", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceAgent, nil, 8), true},
+		{"party below min", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), reservation(dto.NotificationEventReservationRequested, dto.ReservationSourceAgent, nil, 7), false},
 		{"min party without size", storedRule(dto.NotificationEventReservationRequested, dto.NotificationConditions{MinPartySize: ptr(8)}), dto.NotificationSubject{Event: dto.NotificationEventReservationRequested}, false},
-		{"all conditions together", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceWhatsApp}, ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}, MinPartySize: ptr(4)}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourceWhatsApp, &auto, 4), true},
+		{"all conditions together", storedRule(dto.NotificationEventReservationConfirmed, dto.NotificationConditions{Sources: []dto.ReservationSource{dto.ReservationSourceAgent}, ConfirmedBy: []dto.ConfirmedBy{dto.ConfirmedByAuto}, MinPartySize: ptr(4)}), reservation(dto.NotificationEventReservationConfirmed, dto.ReservationSourceAgent, &auto, 4), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

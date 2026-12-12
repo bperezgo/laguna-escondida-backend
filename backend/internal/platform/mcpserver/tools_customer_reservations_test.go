@@ -22,7 +22,7 @@ const testReservationID = "019a0000-0000-7000-8000-0000000000a1"
 var channelForTest = "ch_1"
 
 func callerHeaders(extra map[string]string) map[string]string {
-	headers := map[string]string{customerPhoneHeader: "573005551234"}
+	headers := map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"}
 	for k, v := range extra {
 		headers[k] = v
 	}
@@ -116,7 +116,7 @@ func TestCreateMyReservation_BookingForSixAtEight(t *testing.T) {
 	var sent dto.CreateReservationRequest
 	require.NoError(t, json.Unmarshal(posts[0].Body, &sent))
 	assert.Equal(t, "+573005551234", sent.CustomerPhone, "the header phone, not an argument")
-	assert.Equal(t, dto.ReservationSourceWhatsApp, sent.Source)
+	assert.Equal(t, dto.ReservationSourceAgent, sent.Source)
 	assert.Equal(t, "ch_1", *sent.Origin.ChannelID)
 	assert.Equal(t, "conv_9", *sent.Origin.ConversationID)
 	assert.Equal(t, "meta_ctwa", *sent.Origin.Attribution.Source)
@@ -334,7 +334,9 @@ func TestCreateDeliveryOrder_BeforeMarketingAppSendsTheHeaders(t *testing.T) {
 	})
 
 	require.False(t, isErr)
-	assert.NotContains(t, string(backend.requestsTo(http.MethodPost, "/api/orders")[0].Body), "origin")
+	body := string(backend.requestsTo(http.MethodPost, "/api/orders")[0].Body)
+	assert.NotContains(t, body, "channel_id")
+	assert.NotContains(t, body, "marketing_contact_id")
 }
 
 func TestCustomerTools_NoToolTakesTheOriginAsAnArgument(t *testing.T) {
@@ -481,6 +483,21 @@ func TestCreateMyReservation_IdentityOnly(t *testing.T) {
 	assert.NotContains(t, text, callerUserID)
 }
 
+func TestCreateMyReservation_FromInstagramIsAnAgentReservation(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, identityHeaders("instagram", instagramID, map[string]string{channelIDHeader: "ch_1"}))
+
+	text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Sofía", "party_size": 2, "starts_at": tomorrowAtTheHour()})
+
+	require.False(t, isErr, text)
+	var sent dto.CreateReservationRequest
+	require.NoError(t, json.Unmarshal(backend.requestsTo(http.MethodPost, "/api/reservations")[0].Body, &sent))
+	assert.Equal(t, dto.ReservationSourceAgent, sent.Source)
+	assert.Equal(t, "instagram", sent.CustomerIdentity.Channel)
+	require.NotNil(t, sent.Origin.Channel)
+	assert.Equal(t, "instagram", *sent.Origin.Channel)
+}
+
 func TestCreateMyReservation_BothHeadersSendBoth(t *testing.T) {
 	backend := reservationBackend(t, nil)
 	cs := connectCustomer(t, backend, identityHeaders("whatsapp", callerUserID, map[string]string{channelIDHeader: "ch_1", customerPhoneHeader: "573005551234"}))
@@ -568,6 +585,17 @@ func identityStore(now time.Time) []*dto.Reservation {
 		{ID: "r-staff", Name: "Laura", PartySize: 2, StartsAt: now.Add(24 * time.Hour), Source: dto.ReservationSourceStaff, Status: dto.ReservationStatusConfirmed},
 		{ID: "r-insta", ContactIdentities: []dto.ChannelIdentity{{Channel: dto.ChannelInstagram, ID: instagramID}}, Name: "Sofía", PartySize: 4, StartsAt: now.Add(24 * time.Hour), Status: dto.ReservationStatusConfirmed},
 	}
+}
+
+func TestGetMyReservations_PhoneWithoutChannelRefused(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, map[string]string{customerPhoneHeader: "573005551234", channelIDHeader: "ch_1"})
+
+	text, isErr := call(t, cs, "get_my_reservations", nil)
+
+	assert.True(t, isErr)
+	assert.Contains(t, text, "needs its channel in X-Customer-Channel")
+	assert.Empty(t, backend.recorded(), "zero backend requests")
 }
 
 func TestGetMyReservations_ByIdentityOnlyCallers(t *testing.T) {

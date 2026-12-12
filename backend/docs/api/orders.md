@@ -215,11 +215,13 @@ A request that dies mid-flight holds its key for 2 minutes, after which a retry 
 | products[].choices              | array  | No  | For a plate with option slots: choice ids, at most one per slot; an omitted slot takes its default (see [Plate choices](#plate-choices)) |
 | order_type          | string | No       | `dine_in` (default), `takeaway` or `delivery` |
 | customer_name       | string | No       | Customer name |
-| customer_phone      | string | Conditional | Required for `takeaway` and `delivery`; normalized to E.164 |
+| customer_phone      | string | Conditional | Required for `takeaway` and `delivery` from staff; the customer agent may send `customer_identity` instead. Normalized to E.164 |
+| customer_identity   | object | Conditional | The guest's user id on a messaging channel: `{"channel": "whatsapp", "id": "CO.1708865504238704"}` (formats in [Reservations → Channel identities](./reservations.md#channel-identities)). Customer agent only; sent by staff it is refused with `customer_phone` required. The order is linked to the contact holding that id, created on first use |
 | delivery_address    | string | Conditional | Required for `delivery`; reference for the rider |
 | delivery_lat        | string | Conditional | Required for `delivery`; latitude in [-90, 90] |
 | delivery_lng        | string | Conditional | Required for `delivery`; longitude in [-180, 180] |
 | origin              | object | No       | Where an agent order came from, set by the customer MCP server from the WhatsApp runtime's headers. Fixed at creation; returned on staff reads. See [Reservations → Origin](./reservations.md#origin) |
+| origin.channel      | string | No       | Customer agent only: `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`. Taken from `customer_identity` when one is sent, else this value, else `whatsapp`. An unknown value is a `400` naming `origin.channel`. Staff orders have none |
 | origin.channel_id   | string | No       | marketing-app channel (≤128); an agent order with one reports `order.paid` / `order.cancelled` to marketing-app ([marketing events](./marketing-events.md)) |
 | origin.conversation_id | string | No    | marketing-app conversation (≤128) |
 | origin.marketing_contact_id | string | No | Encargado's contact id, a canonical lowercase UUID; a malformed value is dropped, never failing the order |
@@ -289,6 +291,51 @@ An agent order's response also carries `payment_url`, the link that pays it, whe
   "created_at": "2025-06-15T10:30:00Z",
   "updated_at": "2025-06-15T10:30:00Z",
   "order_type": "dine_in"
+}
+```
+
+### Who needs a phone
+
+| Caller | `takeaway` / `delivery` needs |
+| ------ | ----------------------------- |
+| Staff  | `customer_phone`; a `customer_identity` alone is refused (`customer_phone`) |
+| Customer agent | `customer_phone`, `customer_identity`, or both; with neither it fails naming `customer_phone`, and an invalid identity names `customer_identity.id` |
+
+A guest with only a user id is stored with no phone (never an empty string) and linked through `contact_id`; the order is never created without a phone or a contact.
+
+### Example Request (agent order, guest without a phone)
+
+```json
+{
+  "open_bill_id": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d70",
+  "temporal_identifier": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d71",
+  "order_type": "takeaway",
+  "customer_name": "Ana Gómez",
+  "customer_identity": { "channel": "whatsapp", "id": "CO.1708865504238704" },
+  "origin": { "channel_id": "ch_1", "conversation_id": "conv_9" },
+  "products": [
+    { "open_bill_product_id": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d72", "product_id": "PRODUCT_ID", "quantity": 2 }
+  ]
+}
+```
+
+### Example Response (201 Created, agent order)
+
+`contact_id` is the linked contact and `origin.channel` the channel the guest wrote from. The guest's user id is stored but never returned.
+
+```json
+{
+  "id": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d70",
+  "temporal_identifier": "019a1f3c-5b2e-7c41-9a8d-3e6f1b2c4d71",
+  "total_amount": "40000",
+  "status": "created",
+  "created_at": "2026-12-12T10:30:00Z",
+  "updated_at": "2026-12-12T10:30:00Z",
+  "order_type": "takeaway",
+  "customer_name": "Ana Gómez",
+  "contact_id": "019a1f3c-0000-7000-8000-00000000a001",
+  "origin": { "channel": "whatsapp", "channel_id": "ch_1", "conversation_id": "conv_9" },
+  "payment_strategy": "wompi"
 }
 ```
 
@@ -377,10 +424,10 @@ The line is worth `32000`; `total_amount` adds zone Centro's `5000` fee.
 | `code`                            | When                                                          |
 | --------------------------------- | ------------------------------------------------------------- |
 | `ORDER_INVALID_TYPE`              | `order_type` is not `dine_in`, `takeaway` or `delivery`        |
-| `ORDER_MISSING_FIELD`             | `customer_phone` (takeaway/delivery), `delivery_address` or `delivery_lat`/`delivery_lng` (delivery) missing |
+| `ORDER_MISSING_FIELD`             | `customer_phone` (takeaway/delivery; the agent may send `customer_identity` instead), `delivery_address` or `delivery_lat`/`delivery_lng` (delivery) missing |
 | `INVALID_PHONE`                   | `customer_phone` is not a valid number for its country         |
 | `ORDER_INVALID_DELIVERY_LOCATION` | `delivery_lat`/`delivery_lng` not numeric or out of range      |
-| `VALIDATION_ERROR`                | `origin.channel_id` or `origin.conversation_id` longer than 128 characters (`field` names it) |
+| `VALIDATION_ERROR`                | `origin.channel_id` or `origin.conversation_id` longer than 128 characters, an invalid `customer_identity` (`customer_identity.channel` / `customer_identity.id`), an unknown `origin.channel`, or a takeaway/delivery order with neither phone nor identity (`customer_phone`); `field` names it |
 
 **422 Unprocessable Entity** — a `delivery` order sent to the restaurant's box (edge). Deliveries are taken in the cloud only; `dine_in` and `takeaway` work on both.
 
@@ -571,8 +618,10 @@ Returns all open orders that have not been deleted. Without query parameters it 
 | -------------- | ------ | -------- | ----------- |
 | order_type     | string | No       | `dine_in`, `takeaway` or `delivery` |
 | customer_phone | string | No       | Any format; normalized like on create, so `300-555-1234` matches `+573005551234` |
+| identity_channel | string | No     | `whatsapp`, `instagram`, `messenger`, `tiktok` or `web`; goes with `identity_id` |
+| identity_id    | string | No       | Only the orders linked to the contact holding this user id on that channel, e.g. `CO.1708865504238704`. Ignored when `customer_phone` is given |
 
-When both are given an order must match both. An invalid value returns `400` (`ORDER_INVALID_TYPE` / `INVALID_PHONE`). Each item carries the order-type fields (`order_type`, and for takeaway/delivery the contact, location, `delivery_zone_id` and `delivery_map_url`).
+When several are given an order must match all of them. An invalid value returns `400` (`ORDER_INVALID_TYPE` / `INVALID_PHONE` / `VALIDATION_ERROR`), as does one of `identity_channel` and `identity_id` without the other. A filter that is present but empty (`customer_phone=`, `identity_id=`) is a `400` with `VALIDATION_ERROR` and `field` naming it; it is never read as no filter. Each item carries the order-type fields (`order_type`, and for takeaway/delivery the contact, location, `delivery_zone_id` and `delivery_map_url`).
 
 `GET /api/orders?order_type=delivery` is what a delivery screen polls for unpaid agent orders; pair it with `GET /api/orders/closed?order_type=delivery` for the ones paid and being prepared.
 
@@ -606,7 +655,7 @@ When both are given an order must match both. An invalid value returns `400` (`O
 
 `GET /api/orders/closed`
 
-Returns the orders created during the current business day (America/Bogota) that are closed, paid or voided, most recently closed first. Accepts the same `order_type` and `customer_phone` filters as the active list.
+Returns the orders created during the current business day (America/Bogota) that are closed, paid or voided, most recently closed first. Accepts the same `order_type`, `customer_phone`, `identity_channel` and `identity_id` filters as the active list, with the same `400` for blank or incomplete ones.
 
 Each item has `paid_at` when it was paid; a voided order has none. An agent order voided because nobody paid its link in time has `"void_reason": "payment_expired"`; any other void has no `void_reason`.
 

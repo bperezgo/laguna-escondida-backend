@@ -25,7 +25,7 @@ func newLinkedOrderFixture(t *testing.T, configured bool, opts ...OrderServiceOp
 		links.config.EXPECT().For(mock.Anything, crmOrgID).Return(dto.WompiCredentials{}, false, nil).Maybe()
 		links.service.config = links.config
 	}
-	f := newDeliveryOrderFixture(t, append(opts, WithPaymentLinks(links.service))...)
+	f := newDeliveryOrderFixture(t, append(opts, WithPaymentLinks(links.service), WithContactRecorder(agentContacts(t)))...)
 	return f, links
 }
 

@@ -14,6 +14,7 @@ import (
 	orderError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/domain/ports"
 	"laguna-escondida/backend/internal/domain/ports/mocks"
+	baseError "laguna-escondida/backend/internal/platform/shared/domain/error"
 	pkgmocks "laguna-escondida/backend/pkg/domain/ports/mocks"
 
 	"github.com/shopspring/decimal"
@@ -3086,4 +3087,239 @@ func TestOrderService_UpdateOrder_KeepsLineTiming(t *testing.T) {
 	assert.True(t, byID[obpID1].CompletedAt().Equal(completedAt))
 	assert.Nil(t, byID[obpIDNew].StartedAt())
 	assert.Nil(t, byID[obpIDNew].CompletedAt())
+}
+
+const (
+	waIdentityID = "CO.1708865504238704"
+	igIdentityID = "17841400000000001"
+)
+
+func requireMissingCustomerPhone(t *testing.T, err error) {
+	t.Helper()
+	requireValidationCode(t, err, string(openBillError.CodeMissingOrderField))
+	var baseErr *baseError.BaseError
+	require.ErrorAs(t, err, &baseErr)
+	assert.Equal(t, "customer_phone", baseErr.GetFieldValue())
+}
+
+// agentContacts accepts any touch; the tests using it assert on the order, not on the contact.
+func agentContacts(t *testing.T) *mocks.MockContactRecorder {
+	contacts := mocks.NewMockContactRecorder(t)
+	contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-1"}, nil).Maybe()
+	return contacts
+}
+
+func identityOrderRequest(identity *dto.ChannelIdentity) *dto.CreateOrderRequest {
+	return contactRequest(dto.OrderContactRequest{OrderType: dto.OrderTypeTakeaway, CustomerIdentity: identity})
+}
+
+func TestOrderService_CreateOrder_StaffTakeawayWithoutPhone(t *testing.T) {
+	f := newDeliveryOrderFixture(t)
+
+	_, err := f.service.CreateOrder(createTestContext(), contactRequest(dto.OrderContactRequest{OrderType: dto.OrderTypeTakeaway}), createTestUser())
+
+	requireMissingCustomerPhone(t, err)
+	assert.Nil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_StaffSendsOnlyIdentity(t *testing.T) {
+	f := newDeliveryOrderFixture(t)
+
+	_, err := f.service.CreateOrder(createTestContext(),
+		identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID}), createTestUser())
+
+	requireMissingCustomerPhone(t, err)
+	assert.Nil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_AgentTakeawayWithIdentityNoPhone(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+
+	result, err := f.service.CreateOrder(createTestContext(),
+		identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID}), agentUser(userID1))
+
+	require.NoError(t, err)
+	assert.Nil(t, result.CustomerPhone)
+	assert.NotNil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_AgentWithNeither(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+
+	_, err := f.service.CreateOrder(createTestContext(), identityOrderRequest(nil), agentUser(userID1))
+
+	requireMissingCustomerPhone(t, err)
+	assert.Nil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_AgentInvalidIdentity(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+
+	_, err := f.service.CreateOrder(createTestContext(),
+		identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "not-numeric"}), agentUser(userID1))
+
+	var validation *orderError.ValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "customer_identity.id", validation.Field)
+	assert.Nil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_OriginChannelFromIdentity(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+	req := identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: igIdentityID})
+	req.Origin = &dto.OriginRequest{Channel: strPtr(dto.ChannelMessenger)}
+
+	_, err := f.service.CreateOrder(createTestContext(), req, agentUser(userID1))
+
+	require.NoError(t, err)
+	origin := f.created.Fulfillment().ToDTO().Origin
+	require.NotNil(t, origin)
+	assert.Equal(t, dto.ChannelInstagram, *origin.Channel, "the identity wins over the requested channel")
+	assert.Equal(t, igIdentityID, *origin.UserID)
+}
+
+func TestOrderService_CreateOrder_OriginChannelDefaultsToWhatsApp(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+
+	_, err := f.service.CreateOrder(createTestContext(), agentOrderRequest(), agentUser(userID1))
+
+	require.NoError(t, err)
+	origin := f.created.Fulfillment().ToDTO().Origin
+	require.NotNil(t, origin)
+	assert.Equal(t, dto.ChannelWhatsApp, *origin.Channel)
+	assert.Nil(t, origin.UserID)
+}
+
+func TestOrderService_CreateOrder_StaffOrderHasNoChannel(t *testing.T) {
+	f := newDeliveryOrderFixture(t)
+	req := agentOrderRequest()
+	req.Origin.Channel = strPtr(dto.ChannelInstagram)
+
+	_, err := f.service.CreateOrder(createTestContext(), req, createTestUser())
+
+	require.NoError(t, err)
+	origin := f.created.Fulfillment().ToDTO().Origin
+	require.NotNil(t, origin)
+	assert.Nil(t, origin.Channel)
+	assert.Nil(t, origin.UserID)
+}
+
+func TestOrderService_CreateOrder_UnknownOriginChannel(t *testing.T) {
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
+	req := agentOrderRequest()
+	req.Origin.Channel = strPtr("telegram")
+
+	_, err := f.service.CreateOrder(createTestContext(), req, agentUser(userID1))
+
+	var validation *orderError.ValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "origin.channel", validation.Field)
+	assert.Nil(t, f.created)
+}
+
+func TestOrderService_CreateOrder_SecondOrderSameContact(t *testing.T) {
+	contacts := mocks.NewMockContactRecorder(t)
+	contacts.EXPECT().Touch(mock.Anything, mock.MatchedBy(func(touch dto.ContactTouch) bool {
+		return touch.Identity != nil && touch.Identity.ID == waIdentityID
+	})).Return(&dto.Contact{ID: "contact-wa"}, nil).Twice()
+	f := newDeliveryOrderFixture(t, WithContactRecorder(contacts))
+	identity := &dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID}
+
+	first, err := f.service.CreateOrder(createTestContext(), identityOrderRequest(identity), agentUser(userID1))
+	require.NoError(t, err)
+	second, err := f.service.CreateOrder(createTestContext(), identityOrderRequest(identity), agentUser(userID1))
+	require.NoError(t, err)
+
+	require.NotNil(t, first.ContactID)
+	require.NotNil(t, second.ContactID)
+	assert.Equal(t, "contact-wa", *first.ContactID)
+	assert.Equal(t, "contact-wa", *second.ContactID)
+	assert.Equal(t, "contact-wa", *f.created.Fulfillment().ToDTO().ContactID)
+}
+
+func TestOrderService_CreateOrder_PhoneAndIdentityTouchedTogether(t *testing.T) {
+	contacts := mocks.NewMockContactRecorder(t)
+	contacts.EXPECT().Touch(mock.Anything, mock.MatchedBy(func(touch dto.ContactTouch) bool {
+		return touch.Phone == crmPhone && touch.Identity != nil &&
+			touch.Identity.Channel == dto.ChannelWhatsApp && touch.Identity.ID == waIdentityID
+	})).Return(&dto.Contact{ID: "contact-1"}, nil).Once()
+	f := newDeliveryOrderFixture(t, WithContactRecorder(contacts))
+	req := identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID})
+	req.CustomerPhone = strPtr(crmPhone)
+
+	result, err := f.service.CreateOrder(createTestContext(), req, agentUser(userID1))
+
+	require.NoError(t, err)
+	assert.Equal(t, "contact-1", *result.ContactID)
+	assert.Equal(t, crmPhone, *result.CustomerPhone)
+}
+
+func TestOrderService_CreateOrder_StaffTakeawayNotLinked(t *testing.T) {
+	contacts := mocks.NewMockContactRecorder(t)
+	f := newDeliveryOrderFixture(t, WithContactRecorder(contacts))
+
+	result, err := f.service.CreateOrder(createTestContext(), agentOrderRequest(), createTestUser())
+
+	require.NoError(t, err)
+	assert.Nil(t, result.ContactID)
+	contacts.AssertNotCalled(t, "Touch", mock.Anything, mock.Anything)
+}
+
+func TestOrderService_CreateOrder_TouchFailureRollsBack(t *testing.T) {
+	contacts := mocks.NewMockContactRecorder(t)
+	contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(nil, errors.New("db down")).Once()
+	f := newDeliveryOrderFixture(t, WithContactRecorder(contacts))
+
+	_, err := f.service.CreateOrder(createTestContext(), agentOrderRequest(), agentUser(userID1))
+
+	require.ErrorIs(t, err, orderError.ErrOrderCreationFailed)
+	assert.Nil(t, f.created, "the contact is touched before the order is written")
+}
+
+func TestOrderService_CreateOrder_AgentIdentityWithoutRecorder(t *testing.T) {
+	f := newDeliveryOrderFixture(t)
+
+	_, err := f.service.CreateOrder(createTestContext(),
+		identityOrderRequest(&dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID}), agentUser(userID1))
+
+	require.ErrorIs(t, err, orderError.ErrOrderCreationFailed)
+	assert.Nil(t, f.created)
+	f.openBills.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}
+
+func TestOrderService_NormalizeListFilter(t *testing.T) {
+	wa := &dto.ChannelIdentity{Channel: dto.ChannelWhatsApp, ID: waIdentityID}
+	tests := []struct {
+		name      string
+		filter    dto.OrderListFilter
+		wantField string
+		want      dto.OrderListFilter
+	}{
+		{name: "only the id", filter: dto.OrderListFilter{Identity: &dto.ChannelIdentity{ID: waIdentityID}}, wantField: "identity_channel"},
+		{name: "only the channel", filter: dto.OrderListFilter{Identity: &dto.ChannelIdentity{Channel: dto.ChannelWhatsApp}}, wantField: "identity_channel"},
+		{name: "bad id", filter: dto.OrderListFilter{Identity: &dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "abc"}}, wantField: "identity_id"},
+		{name: "unknown channel", filter: dto.OrderListFilter{Identity: &dto.ChannelIdentity{Channel: "telegram", ID: "1"}}, wantField: "identity_channel"},
+		{
+			name:   "phone wins over the identity",
+			filter: dto.OrderListFilter{CustomerPhone: "300 555 1234", Identity: wa},
+			want:   dto.OrderListFilter{CustomerPhone: crmPhone},
+		},
+		{name: "valid identity is kept", filter: dto.OrderListFilter{Identity: wa}, want: dto.OrderListFilter{Identity: wa}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newDeliveryOrderFixture(t)
+
+			got, err := f.service.normalizeListFilter(tt.filter)
+
+			if tt.wantField != "" {
+				var validation *orderError.ValidationError
+				require.ErrorAs(t, err, &validation)
+				assert.Equal(t, tt.wantField, validation.Field)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

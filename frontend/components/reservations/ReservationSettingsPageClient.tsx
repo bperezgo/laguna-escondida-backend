@@ -94,7 +94,7 @@ export default function ReservationSettingsPageClient({
             Confirmación automática
           </h1>
           <p style={{ margin: "0.5rem 0 0", color: "var(--color-text-secondary)", fontSize: "1rem" }}>
-            Qué reservas de WhatsApp confirma el agente sin esperar al equipo. Las demás llegan al tablero como
+            Qué reservas del agente confirma el agente sin esperar al equipo. Las demás llegan al tablero como
             solicitudes, como siempre. Nunca se rechaza una reserva por estas reglas.
           </p>
         </div>
@@ -211,7 +211,7 @@ export default function ReservationSettingsPageClient({
             />
             <span>
               <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>
-                Confirmar automáticamente las reservas de WhatsApp que cumplan todas las reglas
+                Confirmar automáticamente las reservas del agente que cumplan todas las reglas
               </span>
               <br />
               <span style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>

@@ -219,6 +219,27 @@ func TestDeliveryRepository_ListMirrorsTheDashboard(t *testing.T) {
 	assert.ElementsMatch(t, []string{deliveredToday, ready}, ids(takeaway))
 }
 
+func TestDeliveryRepository_ListIncludesChannel(t *testing.T) {
+	r := seedRestaurant(t)
+	repo := repository.NewDeliveryRepository(cloudDB)
+	now := time.Now()
+	agentID := r.seedOrder(seededOrder{orderType: dto.OrderTypeTakeaway, paidAt: at(now), lineStatus: []dto.CommandStatus{dto.CommandStatusCompleted},
+		channelID: strPtr("ch_1"), phoneless: true, originChannel: strPtr("whatsapp")})
+	tillID := r.seedOrder(seededOrder{orderType: dto.OrderTypeTakeaway, paidAt: at(now), lineStatus: []dto.CommandStatus{dto.CommandStatusCompleted}})
+
+	all, err := repo.List(r.ctx, dto.DeliveryListFilter{}, now.Add(-time.Hour))
+	require.NoError(t, err)
+
+	byID := map[string]dto.DeliveryOrder{}
+	for _, o := range all {
+		byID[o.ID] = o
+	}
+	require.NotNil(t, byID[agentID].Channel)
+	assert.Equal(t, "whatsapp", *byID[agentID].Channel)
+	assert.Nil(t, byID[agentID].CustomerPhone)
+	assert.Nil(t, byID[tillID].Channel)
+}
+
 func TestDeliveryRepository_HistoryFailedThenDelivered(t *testing.T) {
 	r := seedRestaurant(t)
 	repo := repository.NewDeliveryRepository(cloudDB)

@@ -156,3 +156,67 @@ func TestGuestPhoneOmittedWhenEmpty(t *testing.T) {
 	assert.NotContains(t, string(body), "guest_phone")
 	assert.Contains(t, string(body), `"guest_name":"Laura"`)
 }
+
+func TestReservationService_Create_AgentRequestedPublishesChannel(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newAutoConfirmFixture(t, now, autoConfirmPolicy())
+	settings := mocks.NewMockOrganizationSettingsRepository(t)
+	settings.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{Timezone: crmTimezone, Reservations: reservationSettingsDefaults()}, nil).Maybe()
+	publisher := mocks.NewMockEventPublisher(t)
+	withPublisher(f, settings, publisher)
+	f.acceptsCreate()
+	var got ports.DomainEvent
+	capture(publisher, "dto.ReservationRequested", &got)
+	req := agentReservationRequest(now)
+	req.Origin.Channel = strPtr(dto.ChannelInstagram)
+
+	_, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	event, ok := got.(dto.ReservationRequested)
+	require.True(t, ok)
+	require.NotNil(t, event.Channel)
+	assert.Equal(t, dto.ChannelInstagram, *event.Channel)
+}
+
+func TestReservationService_Create_AgentAutoConfirmedPublishesChannel(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newAutoConfirmFixture(t, now, autoConfirmPolicy())
+	settings := mocks.NewMockOrganizationSettingsRepository(t)
+	settings.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{Timezone: crmTimezone, Reservations: autoConfirmPolicy()}, nil).Maybe()
+	publisher := mocks.NewMockEventPublisher(t)
+	withPublisher(f, settings, publisher)
+	f.acceptsCreate()
+	f.countsGuests(0, 9)
+	var got ports.DomainEvent
+	capture(publisher, "dto.ReservationConfirmed", &got)
+	req := agentRequestFor(now, 4, crmAt(t, 9, 12, 0))
+	req.Origin.Channel = strPtr(dto.ChannelInstagram)
+
+	_, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	event, ok := got.(dto.ReservationConfirmed)
+	require.True(t, ok)
+	require.NotNil(t, event.Channel)
+	assert.Equal(t, dto.ChannelInstagram, *event.Channel)
+}
+
+func TestReservationService_Create_StaffBookingPublishesNoChannel(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	publisher := mocks.NewMockEventPublisher(t)
+	withPublisher(f, crmSettings(t), publisher)
+	f.acceptsCreate()
+	var got ports.DomainEvent
+	capture(publisher, "dto.ReservationConfirmed", &got)
+	req := agentReservationRequest(now)
+	req.Source, req.Origin = dto.ReservationSourcePhone, nil
+
+	_, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	event, ok := got.(dto.ReservationConfirmed)
+	require.True(t, ok)
+	assert.Nil(t, event.Channel)
+}

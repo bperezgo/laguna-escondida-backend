@@ -88,7 +88,7 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 			PartySize:        in.PartySize,
 			StartsAt:         in.StartsAt,
 			Notes:            in.Notes,
-			Source:           dto.ReservationSourceWhatsApp,
+			Source:           dto.ReservationSourceAgent,
 			Origin:           origin,
 		})
 		if err != nil {

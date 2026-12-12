@@ -35,3 +35,20 @@ func NewChannelIdentity(channel, id string) (dto.ChannelIdentity, error) {
 	}
 	return dto.ChannelIdentity{Channel: channel, ID: id}, nil
 }
+
+// AgentOriginChannel is the channel an agent order or reservation came from: the identity's,
+// else the requested one, else WhatsApp, the only channel the agent had before identities.
+func AgentOriginChannel(identity *dto.ChannelIdentity, requested *string) (string, error) {
+	if identity != nil {
+		return identity.Channel, nil
+	}
+	if requested == nil {
+		return dto.ChannelWhatsApp, nil
+	}
+	if _, known := channelUserIDPatterns[*requested]; !known {
+		return "", &domainError.ValidationError{
+			Field: "origin.channel", Reason: "must be one of whatsapp, instagram, messenger, tiktok, web",
+		}
+	}
+	return *requested, nil
+}

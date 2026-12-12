@@ -71,7 +71,7 @@ func agentReservationRequest(now time.Time) *dto.CreateReservationRequest {
 		Name:          "Ana",
 		PartySize:     6,
 		StartsAt:      now.Add(24 * time.Hour).Format(time.RFC3339),
-		Source:        dto.ReservationSourceWhatsApp,
+		Source:        dto.ReservationSourceAgent,
 		Origin: &dto.OriginRequest{ChannelID: strPtr(crmChannel), ConversationID: strPtr(crmConvID), Attribution: &dto.AttributionRequest{
 			Source: strPtr("meta_ctwa"), AdID: strPtr("120210000000001"), ClickedAt: strPtr(now.Add(-time.Hour).Format(time.RFC3339)),
 		}},
@@ -81,7 +81,7 @@ func agentReservationRequest(now time.Time) *dto.CreateReservationRequest {
 func storedReservation(status dto.ReservationStatus, startsAt time.Time) *dto.Reservation {
 	return &dto.Reservation{
 		ID: "r1", ContactID: "contact-1", ContactPhone: strPtr(crmPhone), Name: "Ana", PartySize: 6, StartsAt: startsAt,
-		Source: dto.ReservationSourceWhatsApp, Status: status,
+		Source: dto.ReservationSourceAgent, Status: status,
 		Origin: dto.Origin{ChannelID: strPtr(crmChannel), ConversationID: strPtr(crmConvID)},
 	}
 }
@@ -95,7 +95,7 @@ func TestReservationService_Create_FromTheAgentIsRequested(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, dto.ReservationStatusRequested, result.Status)
-	assert.Equal(t, dto.ReservationSourceWhatsApp, result.Source)
+	assert.Equal(t, dto.ReservationSourceAgent, result.Source)
 	assert.Equal(t, crmPhone, *result.ContactPhone)
 	assert.Equal(t, "contact-1", result.ContactID)
 	assert.Equal(t, crmChannel, *result.Origin.ChannelID)
@@ -842,11 +842,10 @@ func TestReservationService_Create(t *testing.T) {
 		field  string
 		reason string
 	}{
-		{name: "whatsapp_neither_rejected_customer_phone", edit: func(r *dto.CreateReservationRequest) { r.CustomerPhone = "" }, field: "customer_phone",
-			reason: "a WhatsApp reservation needs the guest's phone or WhatsApp user id"},
-		{name: "whatsapp_with_instagram_identity_rejected", edit: func(r *dto.CreateReservationRequest) {
-			r.CustomerPhone, r.CustomerIdentity = "", &dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "17841400000000000"}
-		}, field: "customer_identity.channel", reason: "a WhatsApp reservation takes a WhatsApp user id"},
+		{name: "agent_neither_rejected_customer_phone", edit: func(r *dto.CreateReservationRequest) { r.CustomerPhone = "" }, field: "customer_phone",
+			reason: "an agent reservation needs the guest's phone or user id"},
+		{name: "unknown_origin_channel_rejected", edit: func(r *dto.CreateReservationRequest) { r.Origin.Channel = strPtr("snapchat") }, field: "origin.channel",
+			reason: "must be one of whatsapp, instagram, messenger, tiktok, web"},
 		{name: "invalid_phone_still_rejected", edit: func(r *dto.CreateReservationRequest) {
 			r.Source, r.Origin, r.CustomerPhone = dto.ReservationSourceStaff, nil, "12"
 		}, field: "customer_phone", reason: "must be a valid phone number"},
@@ -873,6 +872,97 @@ func TestReservationService_Create(t *testing.T) {
 			f.repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 		})
 	}
+}
+
+func TestReservationService_Create_AgentFromMessenger(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	f.contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-1"}, nil).Once()
+	var stored *dto.Reservation
+	f.repo.EXPECT().Create(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, r *dto.Reservation) error {
+		stored = r
+		return nil
+	}).Once()
+	req := agentReservationRequest(now)
+	req.CustomerPhone, req.CustomerIdentity = "", &dto.ChannelIdentity{Channel: dto.ChannelMessenger, ID: "6123456789012345"}
+
+	result, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationSourceAgent, result.Source)
+	require.NotNil(t, result.Origin.Channel)
+	assert.Equal(t, "messenger", *result.Origin.Channel)
+	require.NotNil(t, stored.Origin.UserID)
+	assert.Equal(t, "6123456789012345", *stored.Origin.UserID)
+}
+
+func TestReservationService_Create_AgentPhoneOnlyDefaultsWhatsApp(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	f.acceptsCreate()
+
+	result, err := f.service.Create(crmContext(), agentReservationRequest(now))
+
+	require.NoError(t, err)
+	assert.Equal(t, "whatsapp", *result.Origin.Channel)
+	assert.Nil(t, result.Origin.UserID)
+}
+
+func TestReservationService_Create_LegacyWhatsAppSource(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	f.acceptsCreate()
+	req := agentReservationRequest(now)
+	req.Source = dto.ReservationSourceLegacyWhatsApp
+
+	result, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationSourceAgent, result.Source)
+	assert.Equal(t, "whatsapp", *result.Origin.Channel)
+}
+
+func TestReservationService_Create_UnknownSource(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	req := agentReservationRequest(now)
+	req.Source = "instagram"
+
+	_, err := f.service.Create(crmContext(), req)
+
+	var validation *domainError.ValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "source", validation.Field)
+	f.repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+}
+
+func TestReservationService_Create_AgentFromInstagramAutoConfirmed(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newAutoConfirmFixture(t, now, autoConfirmPolicy())
+	f.contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-1"}, nil).Once()
+	f.repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
+	f.countsGuests(0, 9)
+	req := agentRequestFor(now, 2, crmAt(t, 9, 12, 0))
+	req.CustomerPhone, req.CustomerIdentity = "", &dto.ChannelIdentity{Channel: dto.ChannelInstagram, ID: "17841400000000000"}
+
+	result, err := f.service.Create(crmContext(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, dto.ReservationStatusConfirmed, result.Status)
+}
+
+func TestReservationService_Create_AgentNeedsIdentity(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	f := newReservationFixture(t, now)
+	req := agentReservationRequest(now)
+	req.CustomerPhone = ""
+
+	_, err := f.service.Create(crmContext(), req)
+
+	var validation *domainError.ValidationError
+	require.ErrorAs(t, err, &validation)
+	assert.Equal(t, "customer_phone", validation.Field)
+	assert.Equal(t, "an agent reservation needs the guest's phone or user id", validation.Reason)
 }
 
 func TestReservationService_CancelByCustomer_Identity(t *testing.T) {

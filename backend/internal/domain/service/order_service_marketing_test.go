@@ -182,8 +182,10 @@ func TestOrderService_CreateOrder_BeforeMarketingAppSendsTheHeaders(t *testing.T
 	result, err := f.service.CreateOrder(crmContext(), req, agentUser(userID1))
 
 	require.NoError(t, err)
-	assert.Nil(t, result.Origin)
-	assert.Nil(t, f.created.Fulfillment().ToDTO().Origin)
+	require.NotNil(t, result.Origin)
+	assert.Equal(t, dto.ChannelWhatsApp, *result.Origin.Channel, "an agent order always has its channel")
+	assert.Nil(t, result.Origin.ChannelID)
+	assert.Nil(t, result.Origin.ConversationID)
 }
 
 func TestOrderService_CreateOrder_AStaffOrderTouchesNoContact(t *testing.T) {
@@ -197,7 +199,7 @@ func TestOrderService_CreateOrder_AStaffOrderTouchesNoContact(t *testing.T) {
 }
 
 func TestOrderService_CreateOrder_InvalidAttributionIsDropped(t *testing.T) {
-	f := newDeliveryOrderFixture(t)
+	f := newDeliveryOrderFixture(t, WithContactRecorder(agentContacts(t)))
 	req := agentOrderRequest()
 	req.Origin.Attribution.ClickedAt = strPtr("yesterday")
 
@@ -275,6 +277,24 @@ func TestMarketingPaymentSyncApplier_AnEdgePaymentOfAnAgentOrder(t *testing.T) {
 	assert.Equal(t, dto.MarketingEventOrderPaid, events[0].Type)
 	assert.Contains(t, string(events[0].Body), `"amount":"45000"`)
 	assert.Contains(t, string(events[0].Body), `"occurred_at":"2026-11-08T20:30:00-05:00"`)
+}
+
+func TestMarketingPaymentSyncApplier_PaidAtTillWithoutPhone(t *testing.T) {
+	f := newSyncApplierFixture(t)
+	origin := agentOrigin()
+	origin.Channel, origin.UserID = strPtr(dto.ChannelWhatsApp), strPtr("CO.1708865504238704")
+	op := paidSnapshot(t, true)
+	f.orders.EXPECT().FindOrderOrigin(mock.Anything, openBillID1).Return(&dto.OrderOriginState{Origin: &origin}, true, nil).Once()
+	f.inner.EXPECT().Apply(mock.Anything, op).Return(nil).Once()
+
+	require.NoError(t, f.apply(t, op))
+
+	events := f.outbox.events()
+	require.Len(t, events, 2)
+	for _, event := range events {
+		assert.Contains(t, string(event.Body), `"customer_user_id":"CO.1708865504238704"`)
+		assert.Contains(t, string(event.Body), `"customer_phone":""`)
+	}
 }
 
 func TestMarketingPaymentSyncApplier_RecordsNothingWhen(t *testing.T) {

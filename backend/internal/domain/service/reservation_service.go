@@ -76,7 +76,7 @@ func (s *ReservationService) publishCreated(ctx context.Context, r *dto.Reservat
 	}
 	if r.Status == dto.ReservationStatusConfirmed {
 		by := dto.ConfirmedByAuto
-		if r.Source != dto.ReservationSourceWhatsApp {
+		if r.Source != dto.ReservationSourceAgent {
 			by = dto.ConfirmedByStaff
 		}
 		return s.publishConfirmed(ctx, r, by, at)
@@ -93,6 +93,7 @@ func (s *ReservationService) publishCreated(ctx context.Context, r *dto.Reservat
 		StartsAt:        r.StartsAt,
 		Source:          r.Source,
 		PendingReason:   r.PendingReason,
+		Channel:         r.Origin.Channel,
 	})
 }
 
@@ -112,30 +113,40 @@ func (s *ReservationService) publishConfirmed(ctx context.Context, r *dto.Reserv
 		StartsAt:        r.StartsAt,
 		Source:          r.Source,
 		PendingReason:   r.PendingReason,
+		Channel:         r.Origin.Channel,
 		ConfirmedBy:     by,
 	})
 }
 
-// Create stores a WhatsApp reservation as the auto-confirm policy decides and a staff-entered one as
+// Create stores an agent reservation as the auto-confirm policy decides and a staff-entered one as
 // confirmed, and creates or updates the guest's contact in the same transaction.
 func (s *ReservationService) Create(ctx context.Context, req *dto.CreateReservationRequest) (*dto.Reservation, error) {
 	now := s.now()
+	req.Source = dto.NormalizeReservationSource(req.Source)
 	who, err := s.customerIdentity(req.CustomerPhone, req.CustomerIdentity)
 	if err != nil {
 		return nil, err
 	}
-	if req.Source == dto.ReservationSourceWhatsApp {
-		if who.Empty() {
-			return nil, &domainError.ValidationError{Field: "customer_phone", Reason: "a WhatsApp reservation needs the guest's phone or WhatsApp user id"}
-		}
-		// Until reservations record the channel apart from their source, only WhatsApp books as whatsapp.
-		if who.Identity != nil && who.Identity.Channel != dto.ChannelWhatsApp {
-			return nil, &domainError.ValidationError{Field: "customer_identity.channel", Reason: "a WhatsApp reservation takes a WhatsApp user id"}
-		}
+	if req.Source == dto.ReservationSourceAgent && who.Empty() {
+		return nil, &domainError.ValidationError{Field: "customer_phone", Reason: "an agent reservation needs the guest's phone or user id"}
 	}
 	origin, dropped, err := shared.NewOrigin(req.Origin, now)
 	if err != nil {
 		return nil, err
+	}
+	if req.Source == dto.ReservationSourceAgent {
+		var requested *string
+		if req.Origin != nil {
+			requested = req.Origin.Channel
+		}
+		channel, channelErr := shared.AgentOriginChannel(who.Identity, requested)
+		if channelErr != nil {
+			return nil, channelErr
+		}
+		origin.Channel = &channel
+		if who.Identity != nil {
+			origin.UserID = &who.Identity.ID
+		}
 	}
 	if len(dropped) > 0 {
 		s.logger.WarnContext(ctx, "dropped invalid attribution fields from a reservation", slog.Any("fields", dropped))
@@ -154,7 +165,7 @@ func (s *ReservationService) Create(ctx context.Context, req *dto.CreateReservat
 			return fmt.Errorf("%w: %w", domainError.ErrReservationOperation, touchErr)
 		}
 		var decided reservation.Decision
-		if req.Source == dto.ReservationSourceWhatsApp {
+		if req.Source == dto.ReservationSourceAgent {
 			var decideErr error
 			if decided, decideErr = s.decide(ctx, req, now); decideErr != nil {
 				return decideErr
