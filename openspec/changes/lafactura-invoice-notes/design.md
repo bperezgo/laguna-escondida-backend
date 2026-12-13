@@ -312,7 +312,7 @@ Findings fixed in this change:
 
 Deviations from the design:
 - **D2, delivery-fee line.** The stored payload's `Bill.Products` already ends with the delivery-fee line (the submission service appends it before it stores the payload), so appending another one would duplicate it. The lines are read as stored.
-- **Migration number.** `000103` was taken on `main` by `contacts_optional_phone`; the migration is `000104`.
+- **Migration number.** `000103` to `000105` were taken on `main` (`contacts_optional_phone`, `agent_channel_identity`, `add_product_photo_key`); the migration is `000106`.
 
 Scope added during local testing (2026-12-12):
 - **Cloud bills lost their line quantities.** `BillRepository.Create`, used by the cloud's `pay-order` and manual `POST /api/invoices`, saved every `bill_products` row with the default quantity 1. The submission job rebuilds the invoice from those rows, so any line with more than one unit made LaFactura refuse the invoice (`payAmount no es el esperado`), retried forever. Bills synced from the edge were not affected. This blocked the notes test ("1 of 2 units") and is fixed here: the rows take the quantities from the bill's lines (`TestBillRepository_Create_KeepsLineQuantities`).
@@ -341,7 +341,7 @@ Still open: `intID` deduplication for notes, and whether `verifyStatus` on a not
 
 ## Migration Plan
 
-1. Merge and deploy the cloud backend. Migration `000103` creates `invoice_notes` and adds three columns to `organization_einvoicing`, with defaults of `''`.
+1. Merge and deploy the cloud backend. Migration `000106` creates `invoice_notes` and adds three columns to `organization_einvoicing`, with defaults of `''`.
 2. For each organization, activate the NC and ND ranges in LaFactura, then set `credit_note_prefix`, `debit_note_prefix` and `debit_note_range_key` through `PUT /api/platform/organizations/:id/einvoicing`.
 3. Deploy the frontend.
 
