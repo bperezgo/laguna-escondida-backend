@@ -197,10 +197,16 @@ func (r *BillRepository) Create(ctx context.Context, bill *bill.Aggregate, produ
 			return err
 		}
 
+		// The invoice is rebuilt from these rows, so they must carry the quantities the totals were computed with.
+		quantities := make(map[string]int, len(billDTO.Products))
+		for _, line := range billDTO.Products {
+			quantities[line.ProductID] += line.Quantity
+		}
 		for _, product := range products {
 			if err := tx.Create(&billProductModel{
 				BillID:    bm.ID,
 				ProductID: product.ID,
+				Quantity:  quantities[product.ID],
 				CreatedAt: time.Now(),
 				UpdatedAt: time.Now(),
 			}).Error; err != nil {
