@@ -13,6 +13,7 @@ import InvoiceForm from "@/components/invoices/InvoiceForm";
 import { PermissionGate } from "@/components/permissions";
 import { PERMISSIONS } from "@/lib/permissions";
 import { Badge, Button, Input, Table } from "@/components/ui";
+import buttonStyles from "@/components/ui/Button.module.css";
 import type { BadgeTone } from "@/components/ui";
 import { NUMERIC_DATE_TIME, formatDateTime, formatMoney } from "@/lib/format";
 
@@ -575,7 +576,15 @@ export default function InvoicesPageClient() {
                         ) : null}
                         {invoice.tascode && (
                           <PermissionGate permission={PERMISSIONS.INVOICE_NOTES_READ}>
-                            <Link href={`/invoice-notes?bill_id=${invoice.id}`}>Notas</Link>
+                            <Link
+                              href={`/invoice-notes?bill_id=${invoice.id}`}
+                              className={`${buttonStyles.btn} ${buttonStyles.secondary} ${buttonStyles.sm}`}
+                              style={{ textDecoration: "none" }}
+                              title="Ver y emitir notas crédito o débito de esta factura"
+                            >
+                              Notas
+                              <span aria-hidden="true">→</span>
+                            </Link>
                           </PermissionGate>
                         )}
                       </div>

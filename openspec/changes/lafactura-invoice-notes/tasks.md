@@ -157,7 +157,7 @@ Backend commands run from `backend/`, frontend commands from `frontend/`. Decisi
   - `frontend/app/(main)/invoice-notes/page.tsx`.
 
   Verify: `pnpm lint` and `pnpm build` pass.
-- [ ] 6.5 In `frontend/components/invoices/InvoicesPageClient.tsx`, add the "Notas" link (rows with a `tascode`, `PermissionGate INVOICE_NOTES_READ`) and the `Anulada` / `Acreditado $X` badge. Verify: `pnpm lint`, `pnpm test` and `pnpm build` pass. Then run the app with `/run` against a backend whose LaFactura URL points at habilitación, and confirm a credit note of 1 unit shows the expected totals and appears in the notes list as `pending`.
+- [x] 6.5 In `frontend/components/invoices/InvoicesPageClient.tsx`, add the "Notas" link (rows with a `tascode`, `PermissionGate INVOICE_NOTES_READ`) and the `Anulada` / `Acreditado $X` badge. Verify: `pnpm lint`, `pnpm test` and `pnpm build` pass. Then run the app with `/run` against a backend whose LaFactura URL points at habilitación, and confirm a credit note of 1 unit shows the expected totals and appears in the notes list as `pending`.
 
 ## 7. Security review
 

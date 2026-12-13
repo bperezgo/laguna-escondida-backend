@@ -318,6 +318,11 @@ Scope added during local testing (2026-12-12):
 - **Cloud bills lost their line quantities.** `BillRepository.Create`, used by the cloud's `pay-order` and manual `POST /api/invoices`, saved every `bill_products` row with the default quantity 1. The submission job rebuilds the invoice from those rows, so any line with more than one unit made LaFactura refuse the invoice (`payAmount no es el esperado`), retried forever. Bills synced from the edge were not affected. This blocked the notes test ("1 of 2 units") and is fixed here: the rows take the quantities from the bill's lines (`TestBillRepository_Create_KeepsLineQuantities`).
 - **Manual invoice form** showed tax rates as raw fractions ("ICO: 0.08%"); it now shows percentages.
 - **Notes page** explains that notes are issued from an invoice's **Notas** link in Facturas.
+- **Note items need `brand` and `model`.** Implementation Map §1 had them empty; LaFactura refuses that (`creditNote/items(1)/brand no puede estar vacio`). Note items send `"unknown"`, the invoice path's fallback for a product without a category.
+
+**Sandbox run (2026-12-12), cloud backend against `play.tas-la.com`:** a void (`NCR262`) and a credit note of 1 of 2 units of an INC 8% line (`NCR263`: base 46296.30, INC 3703.70, total 50000.00) were issued and both reached `accepted` with their PDF within a minute. Resending the credit note's `id` returned `200` and the same note. Saving the PDF and XML copies failed locally (no reachable storage); see the follow-up below.
+
+**Follow-up (not in this change):** the status job only reads `pending` notes, so a note that is accepted while storage is unreachable never gets its PDF/XML copies retried (`document_url`, the provider link, is still set).
 
 **Validation results.** Checked against the sandbox (`play.tas-la.com`) on 2026-12-12:
 - **Ranges:** `getRanges` (`POST /facturacion.v30/general/`, `{"getRanges":{"mode":"active","type":"creditNote"|"debitNote"}}`) lists one active range per type, each with a `prefix` and a `rangeKey`.

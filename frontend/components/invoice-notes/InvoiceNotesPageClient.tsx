@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Modal, Table, Textarea } from "@/components/ui";
+import buttonStyles from "@/components/ui/Button.module.css";
 import { PermissionGate } from "@/components/permissions";
 import { PERMISSIONS } from "@/lib/permissions";
 import { InvoiceNoteApiError, invoiceNotesApi } from "@/lib/api/invoiceNotes";
@@ -326,7 +327,14 @@ export default function InvoiceNotesPageClient({ billId }: { billId?: string }) 
                       </td>
                       {!billId && (
                         <td>
-                          <Link href={`/invoice-notes?bill_id=${note.bill_id}`}>Ver factura</Link>
+                          <Link
+                            href={`/invoice-notes?bill_id=${note.bill_id}`}
+                            className={`${buttonStyles.btn} ${buttonStyles.secondary} ${buttonStyles.sm}`}
+                            style={{ textDecoration: "none" }}
+                          >
+                            Ver factura
+                            <span aria-hidden="true">→</span>
+                          </Link>
                         </td>
                       )}
                     </tr>
