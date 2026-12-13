@@ -701,7 +701,10 @@ func buildNoteData(req *dto.CreateInvoiceNoteProviderRequest) noteRequestData {
 			UnitPrice:   line.Total.Div(quantity).Round(2).StringFixed(2),
 			Total:       line.Total.StringFixed(2),
 			Description: line.Description,
-			Code:        code,
+			// Required non-empty by LaFactura; note lines carry no category, so use the invoice path's fallback.
+			Brand: unknown,
+			Model: unknown,
+			Code:  code,
 			Taxes: lo.Map(line.Taxes, func(tax dto.InvoiceTax, _ int) invoiceTax {
 				return invoiceTax{ID: mapTaxCodeToID(tax.TaxCode), TaxAmount: tax.TaxAmount, Percent: tax.Percent}
 			}),

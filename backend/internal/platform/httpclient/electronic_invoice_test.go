@@ -747,6 +747,9 @@ func TestCreateCreditNote_Success(t *testing.T) {
 		item, _ := items[0].(map[string]any)
 		assert.Equal(t, "46296.30", item["total"])
 		assert.Equal(t, "46296.30", item["unitPrice"])
+		// LaFactura refuses a note item with an empty brand or model (creditNote/items(1)/brand no puede estar vacio).
+		assert.Equal(t, "unknown", item["brand"])
+		assert.Equal(t, "unknown", item["model"])
 		taxes, _ := item["taxes"].([]any)
 		require.Len(t, taxes, 1)
 		tax, _ := taxes[0].(map[string]any)
