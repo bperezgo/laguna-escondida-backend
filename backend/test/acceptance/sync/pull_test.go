@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +31,63 @@ func TestSync_Pull_ReplicatesNewProduct(t *testing.T) {
 	require.True(t, ok, "product replicated to edge")
 	assert.Equal(t, "Cafe", got.Name)
 	assert.Equal(t, "SKU-NEW-1", got.SKU)
+}
+
+func TestSync_Pull_ReplicatesPhotoKey(t *testing.T) {
+	r := newRig(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	p := newProduct("SKU-PHOTO-1", "Bandeja", now)
+	key := strings.Repeat("a", 64)
+
+	r.seedCloudProducts(p)
+	require.NoError(t, r.cloudDB.Exec("UPDATE products SET photo_key = ?, updated_at = now() WHERE id = ?", key, p.ID).Error)
+	r.pull()
+
+	var got *string
+	require.NoError(t, r.edgeDB.Raw("SELECT photo_key FROM products WHERE id = ?", p.ID).Scan(&got).Error)
+	require.NotNil(t, got)
+	assert.Equal(t, key, *got)
+}
+
+type oldProductPayload struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func TestSync_Pull_OlderBoxDecodesPayloadWithPhotoKey(t *testing.T) {
+	r := newRig(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	p := newProduct("SKU-PHOTO-2", "Bandeja", now)
+	r.seedCloudProducts(p)
+	require.NoError(t, r.cloudDB.Exec("UPDATE products SET photo_key = ?, updated_at = now() WHERE id = ?", strings.Repeat("a", 64), p.ID).Error)
+
+	changed, err := repository.NewSyncReferenceRepository(r.cloudDB).FindChangedProducts(r.ctx, time.Time{})
+	require.NoError(t, err)
+	raw, err := json.Marshal(changed)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"photo_key"`)
+
+	var old []oldProductPayload
+	require.NoError(t, json.Unmarshal(raw, &old))
+	ids := make([]string, len(old))
+	for i, o := range old {
+		ids[i] = o.ID
+	}
+	assert.Contains(t, ids, p.ID)
+}
+
+func TestSync_Pull_InvalidPhotoKeyStoredAsNull(t *testing.T) {
+	r := newRig(t)
+	p := newProduct("SKU-PHOTO-3", "Bandeja", time.Now().UTC().Truncate(time.Microsecond))
+	bad := "../x"
+	p.PhotoKey = &bad
+
+	require.NoError(t, repository.NewSyncReferenceRepository(r.edgeDB).UpsertProducts(r.ctx, []dto.ProductSyncPayload{p}))
+
+	var got *string
+	require.NoError(t, r.edgeDB.Raw("SELECT photo_key FROM products WHERE id = ?", p.ID).Scan(&got).Error)
+	assert.Nil(t, got)
 }
 
 // SYNC-INV-04 — an update to a cloud product reaches the edge on the next pull.

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"laguna-escondida/backend/internal/bootstrap"
 	"laguna-escondida/backend/internal/domain/dto"
 	"laguna-escondida/backend/internal/domain/permissions"
+	"laguna-escondida/backend/internal/domain/ports"
 	"laguna-escondida/backend/internal/domain/ports/mocks"
 	"laguna-escondida/backend/internal/domain/service"
 	"laguna-escondida/backend/internal/domain/tenant"
@@ -133,6 +135,11 @@ type cloud struct {
 
 func newCloud(t *testing.T) *cloud {
 	t.Helper()
+	return newCloudWithStorage(t, mocks.NewMockStorageClient(t))
+}
+
+func newCloudWithStorage(t *testing.T, storage ports.StorageClient) *cloud {
+	t.Helper()
 	if !gateEnabled() {
 		t.Skip("Skipping acceptance test. Set RUN_ACCEPTANCE_TESTS=true to run (needs Docker or DB_HOST).")
 	}
@@ -148,7 +155,7 @@ func newCloud(t *testing.T) *cloud {
 		DB:                cloudDB,
 		Logger:            logger,
 		HTTPClient:        httpclient.NewClient(logger),
-		Storage:           mocks.NewMockStorageClient(t),
+		Storage:           storage,
 		ElectronicInvoice: mocks.NewMockElectronicInvoiceClient(t),
 		EventBus:          bus,
 	})
@@ -181,6 +188,30 @@ func (c *cloud) call(method, path string, headers map[string]string, body any) r
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(c.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(c.t, err)
+	return response{status: resp.StatusCode, body: raw}
+}
+
+// upload posts a multipart photo; call always JSON-encodes its body. An empty key sends no session.
+func (c *cloud) upload(key, productID string, file []byte) response {
+	c.t.Helper()
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	part, err := w.CreateFormFile("photo", "photo.jpg")
+	require.NoError(c.t, err)
+	_, err = part.Write(file)
+	require.NoError(c.t, err)
+	require.NoError(c.t, w.Close())
+	req, err := http.NewRequest(http.MethodPost, c.server.URL+"/api/products/"+productID+"/photo", &body)
+	require.NoError(c.t, err)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(c.t, err)

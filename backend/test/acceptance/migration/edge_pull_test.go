@@ -3,6 +3,7 @@ package migration
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,7 @@ func TestEdgePull_AppliesOnTrimmedAndUntrimmedBoxes(t *testing.T) {
 		defer func() { _ = container.Terminate(ctx) }()
 	}
 
+	// version 0 migrates the box to the latest schema, the only one with products.photo_key.
 	cases := []struct {
 		name          string
 		version       uint
@@ -69,15 +71,23 @@ func TestEdgePull_AppliesOnTrimmedAndUntrimmedBoxes(t *testing.T) {
 	}{
 		{"untrimmed box", migrations.SharedVersion, true},
 		{"trimmed box", trimVersion, false},
+		{"current box", 0, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := migrateTo(t, base, edgePullDBName, migrations.Edge, tc.version)
+			var db *gorm.DB
+			if tc.version == 0 {
+				db = migrateFresh(t, base, edgePullDBName, migrations.Edge)
+			} else {
+				db = migrateTo(t, base, edgePullDBName, migrations.Edge, tc.version)
+			}
 			defer closeGorm(db)
 
 			cloudNodeID := uuid.NewString()
 			cursor := time.Now().UTC().Truncate(time.Microsecond)
 			resp := pullResponse(cursor)
+			photoKey := strings.Repeat("b", 64)
+			resp.Products[0].PhotoKey = &photoKey
 			state := repository.NewSyncStateRepository(db)
 			pull := service.NewSyncPullService(postgres.NewUnitOfWork(db), stubPullClient{resp},
 				repository.NewSyncReferenceRepository(db), state,
@@ -89,6 +99,12 @@ func TestEdgePull_AppliesOnTrimmedAndUntrimmedBoxes(t *testing.T) {
 
 			assert.EqualValues(t, 1, countRows(t, db, "products", resp.Products[0].ID))
 			assert.EqualValues(t, 1, countRows(t, db, "users", resp.Users[0].ID))
+			if tc.version == 0 {
+				var stored *string
+				require.NoError(t, db.Raw("SELECT photo_key FROM products WHERE id = ?", resp.Products[0].ID).Scan(&stored).Error)
+				require.NotNil(t, stored)
+				assert.Equal(t, photoKey, *stored)
+			}
 			if tc.keepsSupplier {
 				assert.EqualValues(t, 1, countRows(t, db, "suppliers", resp.Suppliers[0].ID))
 			}

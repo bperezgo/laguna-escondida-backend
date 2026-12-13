@@ -48,7 +48,19 @@ type Product struct {
 	PreparationResponsibility *ProductPreparationResponsibility `json:"preparation_responsibility,omitempty"`
 	AvailableToAgent          bool                              `json:"available_to_agent"`
 	// HasOptionSlots is set on list reads only; nil leaves it out of single reads.
-	HasOptionSlots *bool `json:"has_option_slots,omitempty"`
+	HasOptionSlots *bool   `json:"has_option_slots,omitempty"`
+	PhotoKey       *string `json:"photo_key"`
+}
+
+// ProductPhotoCopies are the resized JPEGs made from one upload; OriginalType is the upload's sniffed type.
+type ProductPhotoCopies struct {
+	Display, Thumb []byte
+	OriginalType   string
+}
+
+type ProductPhotoURL struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type CreateProductRequest struct {

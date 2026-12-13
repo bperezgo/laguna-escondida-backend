@@ -59,6 +59,7 @@ type core struct {
 	unitOfWork ports.UnitOfWork
 
 	productRepo            ports.ProductRepository
+	productService         *service.ProductService
 	supplierRepo           ports.SupplierRepository
 	supplierCatalogRepo    ports.SupplierCatalogRepository
 	openBillRepo           ports.OpenBillRepository
@@ -246,6 +247,7 @@ func buildCore(cfg *config.Shared, infra Infra, opts ModeOptions) (*core, error)
 		jwtService:                 jwtService,
 		unitOfWork:                 unitOfWork,
 		productRepo:                productRepo,
+		productService:             productService,
 		openBillRepo:               openBillRepo,
 		billRepo:                   billRepo,
 		pendingInvoiceRepo:         pendingInvoiceRepo,

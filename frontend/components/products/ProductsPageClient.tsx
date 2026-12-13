@@ -11,6 +11,7 @@ import ProductList from "@/components/products/ProductList";
 import ProductForm from "@/components/products/ProductForm";
 import { takenSkus } from "@/lib/products/sku";
 import { showAgentAvailability } from "@/lib/products/agentAvailability";
+import { applyPhotoChange, type PhotoChange } from "@/lib/products/photo";
 import Link from "next/link";
 import { PermissionGate } from "@/components/permissions";
 import { PERMISSIONS, usePermissions } from "@/lib/permissions";
@@ -35,6 +36,7 @@ export default function ProductsPageClient({
   const [showForm, setShowForm] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formLoading, setFormLoading] = useState<boolean>(false);
+  const [photoSubmitError, setPhotoSubmitError] = useState<string>("");
   const organizationSkus = useMemo(
     () => takenSkus(products.map((p) => p.sku)),
     [products]
@@ -67,25 +69,25 @@ export default function ProductsPageClient({
   };
 
   const handleFormSubmit = async (
-    data: CreateProductRequest | UpdateProductRequest
+    data: CreateProductRequest | UpdateProductRequest,
+    photo: PhotoChange
   ) => {
     try {
       setFormLoading(true);
       setError("");
+      setPhotoSubmitError("");
 
-      if (editingProduct) {
-        // Update existing product
-        await productsApi.update(
-          editingProduct.id,
-          data as UpdateProductRequest
-        );
-      } else {
-        // Create new product
-        await productsApi.create(data as CreateProductRequest);
-      }
+      const saved = editingProduct
+        ? await productsApi.update(editingProduct.id, data as UpdateProductRequest)
+        : await productsApi.create(data as CreateProductRequest);
 
-      // Reload products list
+      const photoResult = await applyPhotoChange(saved, photo, productsApi);
       await loadProducts();
+      if (!photoResult.ok) {
+        setEditingProduct(photoResult.product);
+        setPhotoSubmitError(photoResult.error);
+        return;
+      }
       setShowForm(false);
       setEditingProduct(null);
     } catch (err) {
@@ -120,6 +122,7 @@ export default function ProductsPageClient({
     setShowForm(false);
     setEditingProduct(null);
     setError("");
+    setPhotoSubmitError("");
   };
 
   return (
@@ -245,6 +248,8 @@ export default function ProductsPageClient({
             isLoading={formLoading}
             takenSkus={organizationSkus}
             showAgentAvailability={showAgentAvailability(isEdge, organization?.plan)}
+            showPhoto={!isEdge}
+            photoSubmitError={photoSubmitError}
           />
         )}
       </div>

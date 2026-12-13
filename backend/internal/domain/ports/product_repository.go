@@ -2,12 +2,16 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"laguna-escondida/backend/internal/domain/aggregate/product"
 	"laguna-escondida/backend/internal/domain/dto"
 )
 
 type ProductRepository interface {
+	// SetPhotoKey sets or clears (nil) a live product's photo key and bumps updated_at so boxes pull it.
+	SetPhotoKey(ctx context.Context, id string, photoKey *string, updatedAt time.Time) error
+	HasLivePhotoKey(ctx context.Context, photoKey string) (bool, error)
 	Create(ctx context.Context, product *product.Aggregate) error
 	CreateMany(ctx context.Context, products []*product.Aggregate) error
 	Update(ctx context.Context, id string, product *product.Aggregate) error

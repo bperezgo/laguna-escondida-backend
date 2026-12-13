@@ -28,8 +28,9 @@ func installerRouter(t *testing.T) (*gin.Engine, *mocks.MockEdgeReleaseCatalog) 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := gin.New()
 	registerCloudRoutes(router, "admin-key", service.NewJWTService("test-secret", tenant.AnyOrganization()), cloudHandlers{
-		installer: handler.NewInstallerDownloadHandler(service.NewInstallerDownloadService(catalog, "v1.3.0"), logger),
-		nodes:     service.NewNodeService(noNodes{}, nil, nil, logger, ""),
+		productPhoto: &handler.ProductPhotoHandler{},
+		installer:    handler.NewInstallerDownloadHandler(service.NewInstallerDownloadService(catalog, "v1.3.0"), logger),
+		nodes:        service.NewNodeService(noNodes{}, nil, nil, logger, ""),
 	})
 	return router, catalog
 }

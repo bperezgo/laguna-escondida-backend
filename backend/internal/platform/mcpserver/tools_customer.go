@@ -182,6 +182,33 @@ type menuItem struct {
 	Description        *string         `json:"description,omitempty"`
 	Price              decimal.Decimal `json:"price"`
 	HasSideDishOptions bool            `json:"has_side_dish_options"`
+	HasPhoto           bool            `json:"has_photo"`
+}
+
+type productPhotoView struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type productPhotosOutput struct {
+	Photos []productPhotoView `json:"photos"`
+}
+
+// productPhotos reads the signed display URL; a product without a photo gives an empty list.
+func (c *Client) productPhotos(ctx context.Context, productID string) (productPhotosOutput, error) {
+	body, err := c.Get(ctx, "/api/products/"+url.PathEscape(productID)+"/photo-url", nil)
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && refusalCode(apiErr) == "PRODUCT_HAS_NO_PHOTO" {
+			return productPhotosOutput{Photos: []productPhotoView{}}, nil
+		}
+		return productPhotosOutput{}, err
+	}
+	var photo productPhotoView
+	if err := json.Unmarshal(body, &photo); err != nil {
+		return productPhotosOutput{}, fmt.Errorf("decode product photo: %w", err)
+	}
+	return productPhotosOutput{Photos: []productPhotoView{photo}}, nil
 }
 
 type menuProductInput struct {
@@ -256,6 +283,7 @@ func (c *Client) listMenu(ctx context.Context) ([]menuItem, error) {
 			Description:        p.Description,
 			Price:              p.TotalPriceWithTaxes,
 			HasSideDishOptions: p.HasOptionSlots != nil && *p.HasOptionSlots,
+			HasPhoto:           p.PhotoKey != nil,
 		})
 	}
 	return menu, nil
@@ -703,6 +731,23 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 			return backendFailure("the options could not be loaded", err)
 		}
 		return jsonOK(json.Marshal(slotOptionsView(slots)))
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_product_photos",
+		Description: "Get the photo of one product to send to the customer. Call it only when the customer asks to see a product; " +
+			"list_menu's has_photo says which have one. The channel sends the image to the customer by itself: never write the URL " +
+			"in your reply. An empty photos list means the product has no photo.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in menuProductInput) (*mcp.CallToolResult, any, error) {
+		photos, err := c.productPhotos(ctx, in.ProductID)
+		if err != nil {
+			var apiErr *APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+				return toolError(errors.New("product not found; call list_menu for the products on sale"))
+			}
+			return backendFailure("the photo could not be loaded", err)
+		}
+		return jsonOK(json.Marshal(photos))
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

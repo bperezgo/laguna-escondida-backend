@@ -49,6 +49,9 @@ var agentReachableRoutes = map[string]bool{
 	"GET /api/product-responsibilities/:id": true,
 	"GET /api/products/:id/ingredients":     true,
 	"GET /api/products/:id/option-slots":    true,
+	// products:read — get_product_photos reads the signed display URL with the agent's key.
+	"GET /api/products/:id/photo":     true,
+	"GET /api/products/:id/photo-url": true,
 	// orders:read — includes every order and both kitchen boards, not only the agent's own.
 	"GET /api/orders":                             true,
 	"GET /api/orders/closed":                      true,
@@ -91,14 +94,16 @@ func fullRouter(mode config.Mode, jwtService *service.JWTService) *gin.Engine {
 	switch mode {
 	case config.ModeCloud:
 		registerCloudBackOfficeRoutes(router, "admin-key", jwtService, backOfficeHandlers{
-			product: &handler.ProductHandler{}, productIngredient: &handler.ProductIngredientHandler{},
+			productPhoto: &handler.ProductPhotoHandler{},
+			product:      &handler.ProductHandler{}, productIngredient: &handler.ProductIngredientHandler{},
 			plateOptionSlot: &handler.PlateOptionSlotHandler{},
 			user:            &handler.UserHandler{}, supplier: &handler.SupplierHandler{},
 			purchaseEntry: &handler.PurchaseEntryHandler{}, expense: &handler.ExpenseHandler{},
 			financial: &handler.FinancialHandler{},
 		})
 		registerCloudRoutes(router, "admin-key", jwtService, cloudHandlers{
-			invoice: &handler.InvoiceHandler{}, supportDocument: &handler.SupportDocumentHandler{},
+			productPhoto: &handler.ProductPhotoHandler{},
+			invoice:      &handler.InvoiceHandler{}, supportDocument: &handler.SupportDocumentHandler{},
 			sync: &handler.SyncHandler{}, telemetry: &handler.TelemetryHandler{},
 			organization: &handler.OrganizationHandler{}, lead: &handler.LeadHandler{}, installer: &handler.InstallerDownloadHandler{}, plans: &handler.PlansHandler{}, apiKey: &handler.APIKeyHandler{}, deliveryZone: &handler.DeliveryZoneHandler{},
 			orgSettings:  &handler.OrganizationSettingsHandler{},

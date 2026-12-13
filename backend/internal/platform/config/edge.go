@@ -30,6 +30,9 @@ type Edge struct {
 	// StockPullCron is daily and early, so each service day opens with the office's purchases
 	// and counts in place and the displayed numbers stay stable through the shift.
 	StockPullCron string
+	// ProductPhotoPullCron runs the thumbnail download; ProductPhotosDir empty means <root>\product-photos.
+	ProductPhotoPullCron string
+	ProductPhotosDir     string
 
 	Printer Printer
 	Ticket  Ticket
@@ -90,22 +93,29 @@ func LoadEdge() (*Edge, error) {
 		return nil, err
 	}
 
+	photoPullCron := envOr("PRODUCT_PHOTO_PULL_CRON", "*/5 * * * *")
+	if err = validateCronExpression("PRODUCT_PHOTO_PULL_CRON", photoPullCron); err != nil {
+		return nil, err
+	}
+
 	printer, err := loadPrinter()
 	if err != nil {
 		return nil, err
 	}
 
 	return &Edge{
-		Shared:         shared,
-		OrganizationID: organizationID,
-		NodeID:         nodeID,
-		CloudNodeID:    CloudNodeIDFor(organizationID),
-		CloudSyncURL:   os.Getenv("CLOUD_SYNC_URL"),
-		NodeSyncKey:    os.Getenv("NODE_SYNC_KEY"),
-		SyncPushCron:   envOr("SYNC_PUSH_CRON", "* * * * *"),
-		SyncPullCron:   envOr("SYNC_PULL_CRON", "* * * * *"),
-		StockPullCron:  stockPullCron,
-		Printer:        printer,
+		Shared:               shared,
+		OrganizationID:       organizationID,
+		NodeID:               nodeID,
+		CloudNodeID:          CloudNodeIDFor(organizationID),
+		CloudSyncURL:         os.Getenv("CLOUD_SYNC_URL"),
+		NodeSyncKey:          os.Getenv("NODE_SYNC_KEY"),
+		SyncPushCron:         envOr("SYNC_PUSH_CRON", "* * * * *"),
+		SyncPullCron:         envOr("SYNC_PULL_CRON", "* * * * *"),
+		StockPullCron:        stockPullCron,
+		ProductPhotoPullCron: photoPullCron,
+		ProductPhotosDir:     os.Getenv("PRODUCT_PHOTOS_DIR"),
+		Printer:              printer,
 		Ticket: Ticket{
 			BusinessName:    os.Getenv("BUSINESS_NAME"),
 			BusinessNIT:     os.Getenv("BUSINESS_NIT"),

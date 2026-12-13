@@ -186,3 +186,19 @@ func TestLoadCloud_DoesNotNeedNodeSyncKey(t *testing.T) {
 
 	require.NoError(t, err)
 }
+
+func TestLoadEdge_ProductPhotoDefaults(t *testing.T) {
+	setEdgeEnv(t)
+	t.Setenv("PRODUCT_PHOTO_PULL_CRON", "")
+	t.Setenv("PRODUCT_PHOTOS_DIR", "")
+
+	cfg, err := LoadEdge()
+
+	require.NoError(t, err)
+	assert.Equal(t, "*/5 * * * *", cfg.ProductPhotoPullCron)
+	assert.Empty(t, cfg.ProductPhotosDir)
+
+	t.Setenv("PRODUCT_PHOTO_PULL_CRON", "every five minutes")
+	_, err = LoadEdge()
+	assert.ErrorContains(t, err, "PRODUCT_PHOTO_PULL_CRON")
+}

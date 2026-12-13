@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"laguna-escondida/backend/internal/domain/dto"
 	domainError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/domain/service"
 	"laguna-escondida/backend/internal/platform/syncstatus"
@@ -30,6 +31,8 @@ type EdgeSyncScheduler struct {
 	pushCron         string
 	pullCron         string
 	stockPullCron    string
+	photoPuller      productPhotoPuller
+	photoPullCron    string
 	logger           *slog.Logger
 	nodeID           string
 	now              func() time.Time
@@ -52,6 +55,18 @@ type EdgeSyncOption func(*EdgeSyncScheduler)
 // WithNodeID spreads this box's sync calls by an offset derived from its node id.
 func WithNodeID(nodeID string) EdgeSyncOption {
 	return func(s *EdgeSyncScheduler) { s.nodeID = nodeID }
+}
+
+type productPhotoPuller interface {
+	Pull(ctx context.Context) (dto.ProductPhotoPullResult, error)
+}
+
+// WithProductPhotoPull adds the job that keeps the box's thumbnail folder in step with its products.
+func WithProductPhotoPull(puller productPhotoPuller, cronExpr string) EdgeSyncOption {
+	return func(s *EdgeSyncScheduler) {
+		s.photoPuller = puller
+		s.photoPullCron = cronExpr
+	}
 }
 
 func WithClock(now func() time.Time) EdgeSyncOption {
@@ -142,7 +157,35 @@ func (s *EdgeSyncScheduler) registerJobs() error {
 		return err
 	}
 
+	if s.photoPuller != nil {
+		if _, err := s.scheduler.NewJob(
+			gocron.CronJob(s.photoPullCron, false),
+			gocron.NewTask(s.spread(minuteLoopSpread, s.photoPullJob)),
+			gocron.WithSingletonMode(gocron.LimitModeReschedule),
+		); err != nil {
+			s.logger.Error("Failed to register product photo cron job", slog.Any("error", err))
+			return err
+		}
+	}
+
 	return nil
+}
+
+func (s *EdgeSyncScheduler) photoPullJob() {
+	s.whenNotPaused(func() { s.asBox(s.photoPull) })
+}
+
+// photoPull never records a refusal: photos say nothing about whether the box may sync.
+func (s *EdgeSyncScheduler) photoPull(ctx context.Context) {
+	result, err := s.photoPuller.Pull(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "Edge product photo download failed", slog.Any("error", err))
+		return
+	}
+	if result.Downloaded > 0 || result.Failed > 0 || result.Removed > 0 {
+		s.logger.InfoContext(ctx, "Edge product photo download completed",
+			slog.Int("downloaded", result.Downloaded), slog.Int("failed", result.Failed), slog.Int("removed", result.Removed))
+	}
 }
 
 // stockPullJob adopts the cloud's on-hand for the day. Only a refusal reaches the tracker:

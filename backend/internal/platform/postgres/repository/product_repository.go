@@ -7,6 +7,7 @@ import (
 
 	"laguna-escondida/backend/internal/domain/aggregate/product"
 	"laguna-escondida/backend/internal/domain/dto"
+	domainError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/domain/ports"
 	"laguna-escondida/backend/internal/platform/postgres"
 
@@ -44,7 +45,8 @@ type productModel struct {
 	UpdatedAt           time.Time       `gorm:"type:timestamp;not null;default:CURRENT_TIMESTAMP"`
 	DeletedAt           *time.Time      `gorm:"type:timestamp"`
 	// No default tag: GORM would drop a false value from the INSERT and the column default would store true.
-	AvailableToAgent bool `gorm:"not null;column:available_to_agent"`
+	AvailableToAgent bool    `gorm:"not null;column:available_to_agent"`
+	PhotoKey         *string `gorm:"type:varchar(64);column:photo_key"`
 }
 
 func (productModel) TableName() string {
@@ -295,7 +297,39 @@ func (r *ProductRepository) toDTO(model *productModel) *dto.Product {
 		CreatedAt:           model.CreatedAt,
 		UpdatedAt:           model.UpdatedAt,
 		AvailableToAgent:    model.AvailableToAgent,
+		PhotoKey:            model.PhotoKey,
 	}
+}
+
+func (r *ProductRepository) SetPhotoKey(ctx context.Context, id string, photoKey *string, updatedAt time.Time) error {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return err
+	}
+	res := db.Model(&productModel{}).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Updates(map[string]interface{}{"photo_key": photoKey, "updated_at": updatedAt})
+	if res.Error != nil {
+		return fmt.Errorf("set product photo key: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domainError.ErrProductNotFound
+	}
+	return nil
+}
+
+func (r *ProductRepository) HasLivePhotoKey(ctx context.Context, photoKey string) (bool, error) {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return false, err
+	}
+	var n int64
+	if err := db.Model(&productModel{}).
+		Where("photo_key = ? AND deleted_at IS NULL", photoKey).
+		Limit(1).Count(&n).Error; err != nil {
+		return false, fmt.Errorf("find product photo key: %w", err)
+	}
+	return n > 0, nil
 }
 
 func (r *ProductRepository) FindByName(ctx context.Context, name string) (*dto.Product, error) {

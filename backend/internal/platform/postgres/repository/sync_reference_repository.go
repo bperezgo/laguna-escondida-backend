@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"laguna-escondida/backend/internal/domain/aggregate/product"
 	"laguna-escondida/backend/internal/domain/dto"
 	"laguna-escondida/backend/internal/platform/postgres"
 
@@ -22,6 +23,7 @@ type SyncReferenceRepository struct {
 
 	suppliers        schemaProbe
 	availableToAgent schemaProbe
+	photoKey         schemaProbe
 }
 
 // schemaProbe answers one schema question once per process: the schema only changes at boot,
@@ -87,6 +89,7 @@ func (r *SyncReferenceRepository) FindChangedProducts(ctx context.Context, since
 			UpdatedAt:           m.UpdatedAt,
 			DeletedAt:           m.DeletedAt,
 			AvailableToAgent:    &available,
+			PhotoKey:            m.PhotoKey,
 		}
 	}
 	return out, nil
@@ -295,6 +298,7 @@ func (r *SyncReferenceRepository) UpsertProducts(ctx context.Context, products [
 			UpdatedAt:           p.UpdatedAt,
 			DeletedAt:           p.DeletedAt,
 			AvailableToAgent:    p.AvailableToAgent == nil || *p.AvailableToAgent,
+			PhotoKey:            validPhotoKeyOrNil(p.PhotoKey),
 		}
 	}
 
@@ -307,11 +311,25 @@ func (r *SyncReferenceRepository) UpsertProducts(ctx context.Context, products [
 	if err != nil {
 		return err
 	}
-	query := db
+	// One Omit call: GORM replaces the omit list on each call instead of adding to it.
+	var omit []string
 	if hasFlag {
 		columns = append(columns, "available_to_agent")
 	} else {
-		query = query.Omit("available_to_agent")
+		omit = append(omit, "available_to_agent")
+	}
+	hasPhotoKey, err := r.photoKeyColumnPresent(db)
+	if err != nil {
+		return err
+	}
+	if hasPhotoKey {
+		columns = append(columns, "photo_key")
+	} else {
+		omit = append(omit, "photo_key")
+	}
+	query := db
+	if len(omit) > 0 {
+		query = query.Omit(omit...)
 	}
 
 	if err := query.Clauses(clause.OnConflict{
@@ -454,6 +472,41 @@ func (r *SyncReferenceRepository) availableToAgentColumnPresent(db *gorm.DB) (bo
 		return false, fmt.Errorf("check products.available_to_agent column: %w", err)
 	}
 	return present, nil
+}
+
+func (r *SyncReferenceRepository) photoKeyColumnPresent(db *gorm.DB) (bool, error) {
+	present, err := r.photoKey.check(db, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'products' AND column_name = 'photo_key')`)
+	if err != nil {
+		return false, fmt.Errorf("check products.photo_key column: %w", err)
+	}
+	return present, nil
+}
+
+func validPhotoKeyOrNil(key *string) *string {
+	if key == nil || !product.ValidPhotoKey(*key) {
+		return nil
+	}
+	return key
+}
+
+// ListLivePhotoKeys returns the photo keys of the organization's live products, for the box's thumbnail cache.
+func (r *SyncReferenceRepository) ListLivePhotoKeys(ctx context.Context) ([]string, error) {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	present, err := r.photoKeyColumnPresent(db)
+	if err != nil || !present {
+		return []string{}, err
+	}
+	keys := []string{}
+	if err := db.Model(&productModel{}).
+		Where("photo_key IS NOT NULL AND deleted_at IS NULL").
+		Distinct().Pluck("photo_key", &keys).Error; err != nil {
+		return nil, fmt.Errorf("list live photo keys: %w", err)
+	}
+	return keys, nil
 }
 
 func (r *SyncReferenceRepository) UpsertProductResponsibilities(ctx context.Context, responsibilities []dto.ProductResponsibilitySyncPayload) error {
