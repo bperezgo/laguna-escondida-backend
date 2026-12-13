@@ -46,6 +46,7 @@ func testEdgeConfig() *config.Edge {
 	return &config.Edge{
 		Shared: testSharedConfig(), NodeID: "edge-node",
 		OrganizationID: testOrganizationID, CloudSyncURL: "http://127.0.0.1:1", NodeSyncKey: "node-key", CloudNodeID: "cloud-node",
+		ProductPhotosDir: filepath.Join(os.TempDir(), "laguna-bootstrap-test-product-photos"),
 	}
 }
 

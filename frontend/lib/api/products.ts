@@ -1,4 +1,5 @@
 import { apiRequest } from './config';
+import { photoErrorMessage } from '@/lib/products/photo';
 import type { Product, ProductType, CreateProductRequest, UpdateProductRequest, ProductListResponse } from '@/types/product';
 
 export const productsApi = {
@@ -58,6 +59,38 @@ export const productsApi = {
    */
   async getCategories(): Promise<string[]> {
     return apiRequest<string[]>('/products/categories');
+  },
+
+  /**
+   * Upload a JPEG or PNG as the product's photo, replacing any existing one (cloud only)
+   */
+  async uploadPhoto(id: string, file: File): Promise<Product> {
+    const formData = new FormData();
+    formData.append('photo', file);
+    const response = await fetch(`/api/products/${id}/photo`, { method: 'POST', body: formData });
+    if (response.status === 401) {
+      window.location.href = '/signin';
+      throw new Error('Unauthorized');
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(photoErrorMessage(body.code));
+    }
+    return body as Product;
+  },
+
+  /**
+   * Remove the product's photo (cloud only)
+   */
+  async removePhoto(id: string): Promise<void> {
+    const response = await fetch(`/api/products/${id}/photo`, { method: 'DELETE' });
+    if (response.status === 401) {
+      window.location.href = '/signin';
+      throw new Error('Unauthorized');
+    }
+    if (!response.ok) {
+      throw new Error(photoErrorMessage(undefined));
+    }
   },
 };
 

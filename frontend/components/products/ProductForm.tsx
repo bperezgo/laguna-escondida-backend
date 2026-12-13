@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import type {
   Product,
   CreateProductRequest,
@@ -13,6 +13,7 @@ import { productsApi } from "@/lib/api/products";
 import { fractionToPercentage } from "@/lib/taxes/percent";
 import { initialSkuField, skuFieldValue, typeSku } from "@/lib/products/sku";
 import { initialAgentAvailability, withAgentAvailability } from "@/lib/products/agentAvailability";
+import { photoSrc, validatePhotoFile, type PhotoChange } from "@/lib/products/photo";
 import { Modal, Input, Select, Textarea, Button } from "@/components/ui";
 import IngredientsEditor from "@/components/products/IngredientsEditor";
 import OptionSlotsEditor from "@/components/products/OptionSlotsEditor";
@@ -20,12 +21,17 @@ import OptionSlotsEditor from "@/components/products/OptionSlotsEditor";
 interface ProductFormProps {
   product?: Product | null;
   onSubmit: (
-    data: CreateProductRequest | UpdateProductRequest
+    data: CreateProductRequest | UpdateProductRequest,
+    photo: PhotoChange
   ) => Promise<void>;
   onCancel: () => void;
   isLoading?: boolean;
   takenSkus?: ReadonlySet<string>;
   showAgentAvailability?: boolean;
+  // The photo controls are cloud-only: the box only downloads thumbnails.
+  showPhoto?: boolean;
+  // A photo refused after the product itself saved, shown under the photo controls.
+  photoSubmitError?: string;
 }
 
 const NO_TAKEN_SKUS: ReadonlySet<string> = new Set();
@@ -37,6 +43,8 @@ export default function ProductForm({
   isLoading = false,
   takenSkus = NO_TAKEN_SKUS,
   showAgentAvailability = false,
+  showPhoto = false,
+  photoSubmitError = "",
 }: ProductFormProps) {
   const [formData, setFormData] = useState({
     name: product?.name || "",
@@ -70,6 +78,33 @@ export default function ProductForm({
     product?.preparation_responsibility?.priority?.toString() || "0"
   );
   const [availableToAgent, setAvailableToAgent] = useState(() => initialAgentAvailability(product));
+  const [photoChange, setPhotoChange] = useState<PhotoChange>({ kind: "keep" });
+  const [photoError, setPhotoError] = useState("");
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const currentPhoto = product ? photoSrc(product) : null;
+
+  const chosenPreview = useMemo(
+    () => (photoChange.kind === "replace" ? URL.createObjectURL(photoChange.file) : null),
+    [photoChange]
+  );
+  useEffect(() => () => {
+    if (chosenPreview) URL.revokeObjectURL(chosenPreview);
+  }, [chosenPreview]);
+
+  const shownPhoto = photoChange.kind === "replace" ? chosenPreview : photoChange.kind === "remove" ? null : currentPhoto;
+
+  const handlePhotoChosen = (file: File | undefined) => {
+    if (!file) return;
+    const invalid = validatePhotoFile(file);
+    setPhotoError(invalid ?? "");
+    if (!invalid) setPhotoChange({ kind: "replace", file });
+    if (photoInputRef.current) photoInputRef.current.value = "";
+  };
+
+  const handlePhotoRemoved = () => {
+    setPhotoError("");
+    setPhotoChange(currentPhoto ? { kind: "remove" } : { kind: "keep" });
+  };
 
   const needsPricing = requiresPricing(formData.product_type);
 
@@ -283,7 +318,10 @@ export default function ProductForm({
     }
 
     // Persist the product and its responsibility in a single atomic request.
-    await onSubmit(withAgentAvailability(submitData, showAgentAvailability, availableToAgent));
+    await onSubmit(
+      withAgentAvailability(submitData, showAgentAvailability, availableToAgent),
+      showPhoto ? photoChange : { kind: "keep" }
+    );
   };
 
   const handleChange = (field: string, value: string) => {
@@ -617,6 +655,36 @@ export default function ProductForm({
               Disponible para el agente (domicilios y para llevar)
             </span>
           </label>
+        )}
+
+        {showPhoto && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            <span style={{ color: "var(--color-text-primary)", fontWeight: "500" }}>Foto</span>
+            {shownPhoto && (
+              // eslint-disable-next-line @next/next/no-img-element -- a signed S3 redirect or a local blob URL, neither optimizable
+              <img
+                src={shownPhoto}
+                alt=""
+                style={{ width: "160px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)" }}
+              />
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={(e) => handlePhotoChosen(e.target.files?.[0])}
+              />
+              {shownPhoto && (
+                <Button type="button" variant="secondary" onClick={handlePhotoRemoved}>
+                  Quitar foto
+                </Button>
+              )}
+            </div>
+            {(photoError || photoSubmitError) && (
+              <span style={{ color: "var(--color-danger)", fontSize: "0.875rem" }}>{photoError || photoSubmitError}</span>
+            )}
+          </div>
         )}
 
         {/* Pricing Section - Only shown for sellable products */}

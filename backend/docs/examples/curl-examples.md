@@ -677,6 +677,28 @@ curl -X PUT "$BASE_URL/products/PRODUCT_ID" \
   }'
 ```
 
+### Upload a Product Photo (cloud only)
+
+A JPEG or PNG up to 5 MB; it replaces any existing photo.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -F photo=@plato.jpg "$BASE_URL/products/PRODUCT_ID/photo"
+```
+
+### Get the Photo URL to Send to a Customer (cloud only)
+
+```bash
+curl -X GET "$BASE_URL/products/PRODUCT_ID/photo-url" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Remove a Product Photo (cloud only)
+
+```bash
+curl -X DELETE "$BASE_URL/products/PRODUCT_ID/photo" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
 ### Delete Product
 
 ```bash

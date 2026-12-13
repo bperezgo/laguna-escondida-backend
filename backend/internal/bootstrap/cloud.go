@@ -25,6 +25,7 @@ import (
 	"laguna-escondida/backend/internal/platform/handler"
 	"laguna-escondida/backend/internal/platform/httpclient"
 	"laguna-escondida/backend/internal/platform/postgres/repository"
+	"laguna-escondida/backend/internal/platform/productphoto"
 	"laguna-escondida/backend/internal/platform/sse"
 	"laguna-escondida/backend/internal/platform/stockmovement"
 	"laguna-escondida/backend/internal/platform/syncstatus"
@@ -284,8 +285,11 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		c.unitOfWork, c.syncOutboxRepo, c.syncIdentity, logger,
 	)
 	expenseService := service.NewExpenseService(repository.NewExpenseCategoryRepository(db), expenseRepo, c.supplierRepo, infra.Storage)
+	productPhoto := handler.NewCloudProductPhotoHandler(
+		service.NewProductPhotoService(c.productService, c.productRepo, infra.Storage, productphoto.NewProcessor()))
 	registerCloudBackOfficeRoutes(c.router, cfg.AdminAPIKey, c.jwtService, backOfficeHandlers{
 		product:           c.handlers.product,
+		productPhoto:      productPhoto,
 		productIngredient: c.handlers.productIngredient,
 		plateOptionSlot:   c.handlers.plateOptionSlot,
 		user:              c.handlers.user,
@@ -389,6 +393,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		httpclient.NewGitHubReleaseCatalog(infra.HTTPClient, cfg.EdgeReleasesRepo, logger), logger, nil)
 	registerCloudRoutes(c.router, cfg.AdminAPIKey, c.jwtService, cloudHandlers{
 		invoice:               handler.NewInvoiceHandler(invoiceService, documentURLMaintenance),
+		productPhoto:          productPhoto,
 		supportDocument:       handler.NewSupportDocumentHandler(supportDocService, documentURLMaintenance),
 		sync:                  handler.NewSyncHandler(syncService, syncReferenceService),
 		minEdgeVersion:        cfg.MinEdgeVersion,

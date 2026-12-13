@@ -58,6 +58,8 @@ export interface Product {
   available_to_agent: boolean;
   // Only on list reads.
   has_option_slots?: boolean;
+  // Hex SHA-256 of the product's photo; null when it has none.
+  photo_key: string | null;
 }
 
 export interface CreateProductRequest {

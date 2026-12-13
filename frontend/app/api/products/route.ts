@@ -33,12 +33,14 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body: CreateProductRequest = await request.json();
-    const product = await serverApiRequest<any>("/products", {
+    // serverApiRequest answers with a NextResponse: read its body, and pass a refusal through as is.
+    const response = await serverApiRequest<unknown>("/products", {
       method: "POST",
       body: JSON.stringify(body),
     });
-    const transformed = transformProduct(product);
-    return NextResponse.json(transformed);
+    const data = await response.json();
+    if (!response.ok) return NextResponse.json(data, { status: response.status });
+    return NextResponse.json(transformProduct(data), { status: response.status });
   } catch (error) {
     console.error("Error creating product:", error);
     return NextResponse.json(

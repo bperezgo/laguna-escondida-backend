@@ -28,6 +28,7 @@ type Aggregate struct {
 	createdAt           time.Time
 	updatedAt           time.Time
 	availableToAgent    bool
+	photoKey            *string
 }
 
 type taxCalculationResult struct {
@@ -137,6 +138,7 @@ func NewAggregateFromDTO(dto *dto.Product) (*Aggregate, error) {
 		createdAt:           dto.CreatedAt,
 		updatedAt:           dto.UpdatedAt,
 		availableToAgent:    dto.AvailableToAgent,
+		photoKey:            dto.PhotoKey,
 	}, nil
 }
 
@@ -275,6 +277,7 @@ func (a *Aggregate) ToDTO() *dto.Product {
 		CreatedAt:           a.createdAt,
 		UpdatedAt:           a.updatedAt,
 		AvailableToAgent:    a.availableToAgent,
+		PhotoKey:            a.photoKey,
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -81,6 +83,22 @@ func newFakeBackend(t *testing.T) *fakeBackend {
 	mux.HandleFunc("POST /api/auth/signin", func(w http.ResponseWriter, _ *http.Request) { writeSignIn(w) })
 	mux.HandleFunc("GET /api/products", func(w http.ResponseWriter, _ *http.Request) {
 		b.writeJSON(w, http.StatusOK, dto.ProductListResponse{Products: b.products})
+	})
+	mux.HandleFunc("GET /api/products/{id}/photo-url", func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range b.products {
+			if p.ID != r.PathValue("id") {
+				continue
+			}
+			if p.PhotoKey == nil {
+				b.writeJSON(w, http.StatusNotFound, map[string]string{"error": "Product has no photo", "code": "PRODUCT_HAS_NO_PHOTO"})
+				return
+			}
+			b.writeJSON(w, http.StatusOK, map[string]string{
+				"url": "https://bucket.s3.amazonaws.com/x?X-Amz-Signature=y", "expires_at": "2026-12-11T15:15:00Z",
+			})
+			return
+		}
+		b.writeJSON(w, http.StatusNotFound, map[string]string{"error": "Product not found"})
 	})
 	mux.HandleFunc("GET /api/products/{id}/option-slots", func(w http.ResponseWriter, r *http.Request) {
 		b.writeJSON(w, http.StatusOK, dto.PlateOptionSlotListResponse{Slots: b.slots[r.PathValue("id")]})
@@ -322,10 +340,10 @@ func isUUIDv7(id string) bool {
 var customerToolNames = []string{
 	"cancel_my_order", "cancel_my_reservation", "check_delivery_location", "create_delivery_order",
 	"create_my_reservation", "get_my_orders", "get_my_reservations", "get_ordering_availability",
-	"get_side_dish_options", "list_menu", "update_my_order",
+	"get_product_photos", "get_side_dish_options", "list_menu", "update_my_order",
 }
 
-func TestNewMCPServer_CustomerToolsetIsExactlyTheElevenTools(t *testing.T) {
+func TestNewMCPServer_CustomerToolsetIsExactlyTheTwelveTools(t *testing.T) {
 	cs := connectInMemory(t, NewMCPServer(testClient("http://backend.invalid"), ToolsetCustomer))
 
 	assert.Equal(t, customerToolNames, toolNames(t, cs))
@@ -1248,4 +1266,123 @@ func TestCancelMyOrder_OwnOrderByUserID(t *testing.T) {
 
 	require.False(t, isErr, text)
 	assert.Len(t, backend.requestsTo(http.MethodDelete, "/api/orders/"+own), 1)
+}
+
+func photoMenu() []*dto.Product {
+	key := strings.Repeat("c", 64)
+	return []*dto.Product{
+		{ID: "bandeja", Name: "Bandeja", Category: "Platos", ProductType: dto.ProductTypeComposite, TotalPriceWithTaxes: decimal.NewFromInt(32000), PhotoKey: &key},
+		{ID: "soda", Name: "Gaseosa", Category: "Bebidas", ProductType: dto.ProductTypeSellable, TotalPriceWithTaxes: decimal.NewFromInt(5000)},
+	}
+}
+
+func TestListMenu_ReportsHasPhoto(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.products = photoMenu()
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "list_menu", nil)
+
+	require.False(t, isErr, text)
+	var menu []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(text), &menu))
+	byID := map[string]map[string]any{}
+	for _, m := range menu {
+		id, _ := m["product_id"].(string)
+		byID[id] = m
+	}
+	assert.Equal(t, true, byID["bandeja"]["has_photo"])
+	assert.Equal(t, false, byID["soda"]["has_photo"])
+	assert.NotContains(t, text, `"url"`)
+	assert.NotContains(t, text, "photo_key")
+}
+
+func TestGetProductPhotos_ReturnsSignedURL(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.products = photoMenu()
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "get_product_photos", map[string]any{"product_id": "bandeja"})
+
+	require.False(t, isErr, text)
+	assert.JSONEq(t, `{"photos":[{"url":"https://bucket.s3.amazonaws.com/x?X-Amz-Signature=y","expires_at":"2026-12-11T15:15:00Z"}]}`, text)
+}
+
+func TestGetProductPhotos_NoPhotoIsEmptyList(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.products = photoMenu()
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "get_product_photos", map[string]any{"product_id": "soda"})
+
+	require.False(t, isErr, text)
+	assert.JSONEq(t, `{"photos":[]}`, text)
+}
+
+func TestGetProductPhotos_UnknownProductIsNotFound(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.products = photoMenu()
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "get_product_photos", map[string]any{"product_id": "missing"})
+
+	assert.True(t, isErr)
+	assert.Contains(t, text, "product not found")
+}
+
+func TestGetProductPhotos_DescriptionSaysChannelSendsImage(t *testing.T) {
+	cs := connectInMemory(t, NewMCPServer(testClient("http://backend.invalid"), ToolsetCustomer))
+	res, err := cs.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+
+	var description string
+	for _, tool := range res.Tools {
+		if tool.Name == "get_product_photos" {
+			description = tool.Description
+		}
+	}
+	assert.Contains(t, description, "only when the customer asks to see a product")
+	assert.Contains(t, description, "sends the image")
+	assert.Contains(t, description, "never write the URL")
+}
+
+func TestCustomerToolset_UploadProductPhotoIsUnknown(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "upload_product_photo", Arguments: map[string]any{"product_id": "p1", "file_path": "/tmp/x.jpg"}})
+
+	if err == nil {
+		assert.True(t, res.IsError, "upload_product_photo must not run on the customer server")
+	}
+	assert.Empty(t, backend.recorded(), "nothing reaches the backend")
+}
+
+func TestUploadProductPhoto_PostsMultipartPhoto(t *testing.T) {
+	photo := []byte{0xFF, 0xD8, 0xFF, 0xE0, 'j', 'p', 'g'}
+	path := filepath.Join(t.TempDir(), "plato.jpg")
+	require.NoError(t, os.WriteFile(path, photo, 0o600))
+	var gotPath string
+	var gotPhoto []byte
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/signin" {
+			writeSignIn(w)
+			return
+		}
+		gotPath = r.Method + " " + r.URL.Path
+		f, _, err := r.FormFile("photo")
+		if err == nil {
+			gotPhoto, _ = io.ReadAll(f)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"p1","photo_key":"abc"}`))
+	}))
+	t.Cleanup(backend.Close)
+	cs := connectInMemory(t, NewMCPServer(testClient(backend.URL), ToolsetFull))
+
+	text, isErr := call(t, cs, "upload_product_photo", map[string]any{"product_id": "p1", "file_path": path})
+
+	require.False(t, isErr, text)
+	assert.Equal(t, "POST /api/products/p1/photo", gotPath)
+	assert.Equal(t, photo, gotPhoto)
 }

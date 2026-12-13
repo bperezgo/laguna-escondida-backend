@@ -1,12 +1,13 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui";
 import type { Product, PlateOptionSlot } from "@/types/product";
 import { selectedChoiceId } from "@/lib/orders/lineChoices";
 import type { OpenBillProductStatus } from "@/types/commandItem";
 import { formatMoney, formatTime } from "@/lib/format";
+import { photoSrc } from "@/lib/products/photo";
 
 // A "weighed" product is priced by a measure (grams, kg, ml, l) rather than per
 // unit. Its quantity IS the measure amount (e.g. 6000 g of fish), so it gets a
@@ -67,11 +68,14 @@ export function ProductCard({
   qtyInOrder,
   inOrder,
   onAdd,
+  showPhoto = false,
 }: {
   product: Product;
   qtyInOrder: number;
   inOrder: boolean;
   onAdd: (product: Product) => void;
+  // Desktop only: phones keep the compact text cards.
+  showPhoto?: boolean;
 }) {
   // Weighed products live on a single line whose grams aren't meaningful in the
   // tiny badge, so we show a ✓ ("in the order") instead of the number. `inOrder`
@@ -79,6 +83,10 @@ export function ProductCard({
   // fish still reads as added.
   const weighed = isWeighedProduct(product);
   const active = weighed ? inOrder : qtyInOrder > 0;
+  // Keyed by photo, so a new photo gets a fresh try; a box that hasn't downloaded it yet falls back to text.
+  const [failedPhotoKey, setFailedPhotoKey] = useState<string | null>(null);
+  const src = showPhoto ? photoSrc(product) : null;
+  const photoFailed = failedPhotoKey !== null && failedPhotoKey === product.photo_key;
   return (
     <button
       type="button"
@@ -116,9 +124,13 @@ export function ProductCard({
           width: "30px",
           height: "30px",
           borderRadius: "var(--radius-sm)",
+          // Over a photo the translucent tint disappears on dark dishes, so it gets a solid surface.
           backgroundColor: active
             ? "var(--color-primary)"
-            : "var(--color-primary-light)",
+            : src
+              ? "var(--color-surface)"
+              : "var(--color-primary-light)",
+          boxShadow: src ? "var(--shadow-sm)" : undefined,
           color: active ? "white" : "var(--color-primary)",
           display: "flex",
           alignItems: "center",
@@ -126,10 +138,28 @@ export function ProductCard({
           fontSize: active ? (weighed ? "1rem" : "0.85rem") : "1.3rem",
           fontWeight: 800,
           lineHeight: 1,
+          zIndex: 1,
         }}
       >
         {active ? (weighed ? "✓" : `${qtyInOrder}`) : "+"}
       </span>
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element -- a signed S3 redirect (cloud) or the box's own file
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          onError={() => setFailedPhotoKey(product.photo_key)}
+          style={{
+            width: "100%",
+            height: "96px",
+            objectFit: "cover",
+            borderRadius: "var(--radius-sm)",
+            marginBottom: "0.5rem",
+            display: photoFailed ? "none" : "block",
+          }}
+        />
+      )}
       {product.category && (
         <span
           style={{

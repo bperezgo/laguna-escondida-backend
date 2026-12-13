@@ -1029,6 +1029,7 @@ export default function CreateOrderForm({
                     qtyInOrder={qtyInOrderFor(product.id)}
                     inOrder={productInOrder(product.id)}
                     onAdd={handleProductSelect}
+                    showPhoto
                   />
                 ))
               )}

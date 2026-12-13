@@ -186,6 +186,7 @@ func startBox(t *testing.T, db boxDB, jwtSecret string) (*httptest.Server, *logB
 		},
 		OrganizationID: boxOrgID, NodeID: boxNodeID, CloudNodeID: config.CloudNodeIDFor(boxOrgID),
 		CloudSyncURL: "http://127.0.0.1:1", NodeSyncKey: "node-key",
+		ProductPhotosDir: t.TempDir(),
 	}
 	app, err := bootstrap.NewEdge(cfg, bootstrap.Infra{
 		DB: db.app, Logger: logger, HTTPClient: httpclient.NewClient(logger), EventBus: bus,

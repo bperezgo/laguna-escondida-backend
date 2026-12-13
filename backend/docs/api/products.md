@@ -47,6 +47,10 @@ Manage products, including sellable items and ingredients.
 | DELETE | `/api/products/:id/ingredients/:ingredientId` | Remove ingredient from product          |
 | GET    | `/api/products/:id/option-slots`                       | List a plate's option slots          |
 | PUT    | `/api/products/:id/option-slots`                       | Replace a plate's option slots (cloud only) |
+| POST   | `/api/products/:id/photo`                     | Upload the product's photo (cloud only) |
+| DELETE | `/api/products/:id/photo`                     | Remove the product's photo (cloud only) |
+| GET    | `/api/products/:id/photo`                     | The thumbnail: a redirect in the cloud, the file on the box |
+| GET    | `/api/products/:id/photo-url`                 | A signed URL of the photo to send to a customer (cloud only) |
 
 ---
 
@@ -294,7 +298,8 @@ An agent-only caller gets only products with `available_to_agent: true`; see [Th
       "created_at": "2024-01-26T15:30:00Z",
       "updated_at": "2024-01-26T15:30:00Z",
       "available_to_agent": true,
-      "has_option_slots": false
+      "has_option_slots": false,
+      "photo_key": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
     },
     {
       "id": "770e8400-e29b-41d4-a716-446655440002",
@@ -314,7 +319,8 @@ An agent-only caller gets only products with `available_to_agent: true`; see [Th
       "created_at": "2024-01-26T15:30:00Z",
       "updated_at": "2024-01-26T15:30:00Z",
       "available_to_agent": false,
-      "has_option_slots": false
+      "has_option_slots": false,
+      "photo_key": null
     }
   ],
   "total": 2
@@ -364,6 +370,8 @@ GET /api/products/:id
 | id        | UUID | Product ID  |
 
 The response is the product, as in [Create Product](#create-product), without `has_option_slots`.
+
+Every product read carries `photo_key`: the lowercase hex SHA-256 of the product's photo, or `null` when it has none. Editing a product with `PUT` never changes it; only the photo routes below do.
 
 ### Error Responses
 
@@ -425,6 +433,87 @@ When the caller is agent-only:
 - Orders with a hidden product are refused with `422 PRODUCT_NOT_AVAILABLE_TO_AGENT` (see [orders.md](orders.md#the-agent-role)).
 
 A caller with the agent role plus any other role sees every product. Staff, the POS and admin screens are unaffected. `GET /api/products/categories`, `GET /api/products/:id/ingredients` and `GET /api/product-responsibilities/:id` are not filtered.
+
+---
+
+## Photo
+
+A product has at most one photo. Staff upload it in the cloud; the backend keeps the upload as it came plus two resized JPEG copies, `display` (fits 1080 × 1080, sent to customers) and `thumb` (fits 480 × 480, shown on staff screens), with the camera's orientation applied, transparent areas on white and no metadata. The original is never served. Edge boxes download each thumbnail and serve it without internet.
+
+`photo_key` names the photo by its content, so the same file gives the same key and a new photo always gives a new key. A URL ending in `?v={photo_key}` can be cached for good.
+
+| Route | Permission | Success | Errors |
+|---|---|---|---|
+| `POST /api/products/:id/photo` (multipart field `photo`) | `products:update` | 200, the product with its new `photo_key` | 400, 404, 413, 415, 422, 500 |
+| `DELETE /api/products/:id/photo` | `products:update` | 204 (also when there was no photo) | 404 |
+| `GET /api/products/:id/photo` | `products:read` | Cloud: 302 to a signed URL of `thumb` valid 15 minutes, `Cache-Control: private, max-age=600`. Box: 200 `image/jpeg` from its disk, `Cache-Control: private, max-age=31536000, immutable` | 404 |
+| `GET /api/products/:id/photo-url` | `products:read` | 200 `{"url", "expires_at"}`, a signed https URL of `display` valid 15 minutes | 404 |
+
+Upload and removal are cloud only; the agent role cannot reach them. A product of another organization, a deleted one, or one hidden from an agent-only caller answers `404 {"error": "Product not found"}`.
+
+### Upload
+
+```
+POST /api/products/:id/photo
+Content-Type: multipart/form-data
+
+photo=@plato.jpg
+```
+
+Only JPEG and PNG up to 5 MB are accepted, judged by the file's bytes, not its name or declared type. A photo larger than 8000 pixels on a side or 40 megapixels is refused before it is decoded.
+
+**Response (200 OK)** — the product, as in [Get Product by ID](#get-product-by-id), with `photo_key` set.
+
+### Photo URL (for the customer agent)
+
+```json
+{
+  "url": "https://laguna-uploads.s3.amazonaws.com/0199.../products/ab12.../display.jpg?X-Amz-Signature=...",
+  "expires_at": "2026-12-11T15:15:00Z"
+}
+```
+
+### Error Responses
+
+**400 Bad Request** — no `photo` field
+
+```json
+{ "error": "photo is required" }
+```
+
+**404 Not Found** — the product has no photo (`GET` routes), or, on the box, its thumbnail is not downloaded yet
+
+```json
+{ "error": "Product has no photo", "code": "PRODUCT_HAS_NO_PHOTO" }
+```
+
+**413 Payload Too Large**
+
+```json
+{ "error": "The photo is larger than 5 MB", "code": "PHOTO_TOO_LARGE" }
+```
+
+**415 Unsupported Media Type** — not a JPEG or PNG (HEIC included)
+
+```json
+{ "error": "The photo must be a JPEG or PNG image", "code": "PHOTO_UNSUPPORTED_TYPE" }
+```
+
+**422 Unprocessable Entity** — a broken file, or one too large in pixels
+
+```json
+{ "error": "The photo could not be read", "code": "PHOTO_UNREADABLE" }
+```
+
+```json
+{ "error": "The photo is larger than 8000 pixels on a side or 40 megapixels", "code": "PHOTO_DIMENSIONS_TOO_LARGE" }
+```
+
+**500 Internal Server Error** — storage failed; the product keeps its previous photo
+
+```json
+{ "error": "Failed to save the photo" }
+```
 
 ---
 

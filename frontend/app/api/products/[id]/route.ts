@@ -30,8 +30,11 @@ export async function PUT(
   try {
     const { id } = (await params);
     const body: UpdateProductRequest = await request.json();
-    const product = await serverApiRequest<any>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(body) });
-    return NextResponse.json(transformProduct(product));
+    // serverApiRequest answers with a NextResponse: read its body, and pass a refusal through as is.
+    const response = await serverApiRequest<unknown>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    const data = await response.json();
+    if (!response.ok) return NextResponse.json(data, { status: response.status });
+    return NextResponse.json(transformProduct(data));
   } catch (error) {
     console.error('Error updating product:', error);
     return NextResponse.json(

@@ -144,3 +144,44 @@ func TestEdgeSyncScheduler_PullClassifiesTheFailure(t *testing.T) {
 		})
 	}
 }
+
+type fakePhotoPuller struct {
+	err   error
+	calls int
+}
+
+func (f *fakePhotoPuller) Pull(context.Context) (dto.ProductPhotoPullResult, error) {
+	f.calls++
+	return dto.ProductPhotoPullResult{}, f.err
+}
+
+func newPhotoPullScheduler(t *testing.T, puller *fakePhotoPuller) (*EdgeSyncScheduler, *bytes.Buffer) {
+	t.Helper()
+	logs := &bytes.Buffer{}
+	scheduler, err := NewEdgeSyncScheduler(cronOrganizations(t), cronOrgA, nil, nil, nil, syncstatus.NewTracker(0),
+		"* * * * *", "* * * * *", "0 5 * * *", slog.New(slog.NewTextHandler(logs, nil)),
+		WithProductPhotoPull(puller, "*/5 * * * *"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = scheduler.Stop() })
+	return scheduler, logs
+}
+
+func TestEdgeSyncScheduler_RegistersPhotoPullJob(t *testing.T) {
+	scheduler, _ := newPhotoPullScheduler(t, &fakePhotoPuller{})
+
+	require.NoError(t, scheduler.registerJobs())
+
+	assert.Len(t, scheduler.scheduler.Jobs(), 4, "push, pull, the daily stock refresh and the photo download")
+}
+
+// Photos say nothing about whether the box may sync, so even a refusal-shaped error is only logged.
+func TestEdgeSyncScheduler_PhotoPullErrorDoesNotRecordRefusal(t *testing.T) {
+	puller := &fakePhotoPuller{err: fmt.Errorf("photo pull: %w", domainError.ErrNodeRevoked)}
+	scheduler, logs := newPhotoPullScheduler(t, puller)
+
+	assert.NotPanics(t, scheduler.photoPullJob)
+
+	assert.Equal(t, 1, puller.calls)
+	assert.Equal(t, syncstatus.Blocked(""), scheduler.tracker.Blocked())
+	assert.Contains(t, logs.String(), "Edge product photo download failed")
+}

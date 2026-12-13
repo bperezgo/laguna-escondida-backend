@@ -22,6 +22,7 @@ const (
 // cloudHandlers back the cloud-only routes; telemetry is nil while the ingest is disabled.
 type cloudHandlers struct {
 	invoice         *handler.InvoiceHandler
+	productPhoto    *handler.ProductPhotoHandler
 	supportDocument *handler.SupportDocumentHandler
 	sync            *handler.SyncHandler
 	telemetry       *handler.TelemetryHandler
@@ -116,6 +117,7 @@ func registerCloudRoutes(router *gin.Engine, adminAPIKey string, jwtService *ser
 	router.POST("/api/sync/push", handler.PushNodeIDFromBody(), nodeAuth, edgeVersion, h.sync.PushHandler)
 	router.GET("/api/sync/pull", nodeAuth, edgeVersion, h.sync.PullHandler)
 	router.GET("/api/sync/pull/stock", nodeAuth, edgeVersion, h.sync.PullStockHandler)
+	router.GET("/api/sync/product-photos/:photo_key", nodeAuth, edgeVersion, h.productPhoto.NodeThumbHandler)
 
 	if h.telemetry != nil {
 		router.POST("/api/telemetry/v1/logs", telemetryNodeAuth, h.telemetry.IngestLogsHandler)
@@ -234,6 +236,7 @@ func registerCatalogImportRoutes(router *gin.Engine, jwtService *service.JWTServ
 // backOfficeHandlers back the cloud's accounting and the writes to data the box only pulls.
 type backOfficeHandlers struct {
 	product           *handler.ProductHandler
+	productPhoto      *handler.ProductPhotoHandler
 	productIngredient *handler.ProductIngredientHandler
 	plateOptionSlot   *handler.PlateOptionSlotHandler
 	user              *handler.UserHandler
@@ -260,6 +263,10 @@ func registerCloudBackOfficeRoutes(router *gin.Engine, adminAPIKey string, jwtSe
 	router.POST("/api/products/bulk", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsCreate), h.product.BulkCreateProductsHandler)
 	router.PUT("/api/products/:id", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsUpdate), h.product.UpdateProductHandler)
 	router.DELETE("/api/products/:id", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsDelete), h.product.DeleteProductHandler)
+	router.POST("/api/products/:id/photo", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsUpdate), h.productPhoto.UploadHandler)
+	router.DELETE("/api/products/:id/photo", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsUpdate), h.productPhoto.RemoveHandler)
+	router.GET("/api/products/:id/photo", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsRead), h.productPhoto.RedirectThumbHandler)
+	router.GET("/api/products/:id/photo-url", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsRead), h.productPhoto.PhotoURLHandler)
 
 	// Product responsibility routes
 	router.POST("/api/product-responsibilities", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.ProductsUpdate), h.product.CreateProductResponsibilityHandler)

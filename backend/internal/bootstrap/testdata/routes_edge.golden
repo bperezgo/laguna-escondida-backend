@@ -28,6 +28,7 @@ GET /api/products laguna-escondida/backend/internal/platform/handler.(*ProductHa
 GET /api/products/:id laguna-escondida/backend/internal/platform/handler.(*ProductHandler).GetProductByIDHandler-fm
 GET /api/products/:id/ingredients laguna-escondida/backend/internal/platform/handler.(*ProductIngredientHandler).GetIngredientsHandler-fm
 GET /api/products/:id/option-slots laguna-escondida/backend/internal/platform/handler.(*PlateOptionSlotHandler).GetHandler-fm
+GET /api/products/:id/photo laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).ServeEdgeThumbHandler-fm
 GET /api/products/categories laguna-escondida/backend/internal/platform/handler.(*ProductHandler).ListCategoriesHandler-fm
 GET /api/sse/commands/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamCommandsHandler-fm
 GET /api/sse/open-bill-products/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamOpenBillProductsHandler-fm

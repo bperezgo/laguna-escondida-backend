@@ -45,7 +45,8 @@ func TestCloudRoutes_SuspendedNodeRefusals(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	registerCloudRoutes(router, "admin-key", service.NewJWTService("test-secret", tenant.AnyOrganization()), cloudHandlers{
-		invoice: &handler.InvoiceHandler{}, supportDocument: &handler.SupportDocumentHandler{},
+		productPhoto: &handler.ProductPhotoHandler{},
+		invoice:      &handler.InvoiceHandler{}, supportDocument: &handler.SupportDocumentHandler{},
 		sync: &handler.SyncHandler{}, telemetry: &handler.TelemetryHandler{},
 		organization: &handler.OrganizationHandler{}, lead: &handler.LeadHandler{}, apiKey: &handler.APIKeyHandler{}, deliveryZone: &handler.DeliveryZoneHandler{},
 		orgSettings:  &handler.OrganizationSettingsHandler{},
@@ -80,4 +81,28 @@ func TestCloudRoutes_SuspendedNodeRefusals(t *testing.T) {
 			assert.JSONEq(t, `{"error":"organization suspended","code":"organization_suspended"}`, w.Body.String())
 		})
 	}
+}
+
+func TestCloudRoutes_ProductPhotoSyncRequiresNodeKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	registerCloudRoutes(router, "admin-key", service.NewJWTService("test-secret", tenant.AnyOrganization()), cloudHandlers{
+		productPhoto: &handler.ProductPhotoHandler{},
+		invoice:      &handler.InvoiceHandler{}, supportDocument: &handler.SupportDocumentHandler{},
+		sync: &handler.SyncHandler{}, telemetry: &handler.TelemetryHandler{},
+		organization: &handler.OrganizationHandler{}, lead: &handler.LeadHandler{}, apiKey: &handler.APIKeyHandler{}, deliveryZone: &handler.DeliveryZoneHandler{},
+		orgSettings:  &handler.OrganizationSettingsHandler{},
+		notifChannel: &handler.NotificationChannelHandler{}, notifRule: &handler.NotificationRuleHandler{},
+		delivery: &handler.DeliveryHandler{}, edgeEnroll: &handler.EdgeEnrollHandler{},
+		nodes:                 service.NewNodeService(suspendedNodes{}, nil, nil, slog.Default(), ""),
+		nodeRefusalRetryAfter: 6 * time.Hour,
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/sync/product-photos/"+strings.Repeat("a", 64), nil)
+	req.Header.Set(handler.NodeIDHeader, suspendedNodeID)
+	req.Header.Set("X-Node-Key", "lgn_wrong")
+	w := httptest.NewRecorder()
+
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }

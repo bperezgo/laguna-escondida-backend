@@ -19,9 +19,11 @@ export function transformProduct(product: any): Product {
     updated_at: product.updated_at,
     deleted_at: product.deleted_at,
     sku: product.sku,
+    description: product.description ?? undefined,
     total_price_with_taxes: product.total_price_with_taxes,
     preparation_responsibility: product.preparation_responsibility ?? null,
     available_to_agent: product.available_to_agent ?? true,
+    photo_key: product.photo_key ?? null,
   };
 }
 

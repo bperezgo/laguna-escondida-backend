@@ -34,6 +34,7 @@ Retry-After: 21600
 | POST   | `/api/sync/push`        | Edge pushes a batch of outbox operations |
 | GET    | `/api/sync/pull`        | Edge pulls reference-data changes        |
 | GET    | `/api/sync/pull/stock`  | Edge pulls the stock mirror              |
+| GET    | `/api/sync/product-photos/:photo_key` | Edge downloads one product thumbnail |
 
 ## Edge version
 
@@ -62,3 +63,27 @@ Checked after node auth, before the handler runs.
 
 The box keeps working offline; it only stops syncing until the appliance is updated to
 `min_version` or newer.
+
+## Product photos
+
+The products in `GET /api/sync/pull` carry `photo_key`, the hex SHA-256 of the product's photo, left
+out when the product has none. A box older than the field ignores it. The box stores the key only
+when it is 64 lowercase hex characters, and a box whose schema lacks the column skips it.
+
+Every 5 minutes (edge setting `PRODUCT_PHOTO_PULL_CRON`), separately from the pull, the box
+downloads the thumbnail of each live product whose file it lacks, at most 50 per run, into
+`<root>\product-photos` (edge setting `PRODUCT_PHOTOS_DIR`), and deletes files no live product uses.
+A failed download is retried on the next run and never pauses sync.
+
+```
+GET /api/sync/product-photos/:photo_key
+```
+
+**Response (200 OK)** — the `thumb` copy (fits 480 × 480) as `image/jpeg`, `Cache-Control: no-store`.
+
+**404 Not Found** — the same body for a malformed key, a key no live product of the node's
+organization uses, and a key of another organization:
+
+```json
+{ "error": "photo not found" }
+```

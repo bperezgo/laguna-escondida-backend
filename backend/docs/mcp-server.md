@@ -9,7 +9,7 @@ the system conversationally.
 - **Transport:** Streamable HTTP (`POST /mcp`) for remote clients, or stdio
   (`--stdio`) for a local client that launches the binary directly (Claude Desktop)
 - **Coverage:** two toolsets, chosen at startup with `MCP_TOOLSET`:
-  - `full` (default): 102 staff tools — one per request/response endpoint (streaming SSE,
+  - `full` (default): 103 staff tools — one per request/response endpoint (streaming SSE,
     node-to-node sync, and edge ticket printing are intentionally excluded), plus one
     host-local file utility (`extract_archive`) and two read-only playbook discovery tools
     (`list_playbooks`, `get_playbook` — see [Playbooks](#playbooks)).
@@ -135,9 +135,9 @@ files from paths on your own machine.
   `update_support_document_urls` send the `X-API-Key` header
   (`LAGUNA_ADMIN_API_KEY`) instead of a JWT.
 
-## Tool catalog (full toolset, 102)
+## Tool catalog (full toolset, 103)
 
-- **Products (7):** `create_product`, `bulk_create_products`, `list_products`, `get_product`, `update_product`, `delete_product`, `list_product_categories`
+- **Products (8):** `create_product`, `bulk_create_products`, `list_products`, `get_product`, `update_product`, `delete_product`, `list_product_categories`, `upload_product_photo` (cloud only; a JPEG or PNG up to 5 MB on the MCP host, replacing the product's photo — see [`docs/api/products.md`](api/products.md#photo))
 - **Product responsibilities (4):** `create_product_responsibility`, `get_product_responsibility`, `update_product_responsibility`, `delete_product_responsibility`
 - **Product ingredients (6):** `add_product_ingredient`, `list_product_ingredients`, `update_product_ingredient`, `remove_product_ingredient`, `get_plate_option_slots`, `set_plate_option_slots` (cloud only; replaces the plate's whole slot list — see [`docs/api/products.md`](api/products.md#plate-option-slots))
 - **Orders (12):** `create_order`, `list_active_orders`, `get_order`, `update_order`, `delete_order`, `list_closed_orders_today`, `get_closed_order`, `pay_order`, `complete_order_product`, `uncomplete_order_product`, `set_order_product_in_progress`, `cancel_order_product`
@@ -163,8 +163,9 @@ files from paths on your own machine.
 
 | Tool | What it does | Backend calls |
 | ---- | ------------ | ------------- |
-| `list_menu` | Products for sale (sellable, composite, both — never ingredient-only): id, name, category, description, price with taxes, `has_side_dish_options` (true for a plate with option slots, read from the list's `has_option_slots`; the name is kept for existing agents). Only products available to the agent: the backend hides the ones staff took off its menu (`available_to_agent: false`) | One `GET /api/products?product_type=SELLABLE,COMPOSITE,BOTH` call |
+| `list_menu` | Products for sale (sellable, composite, both — never ingredient-only): id, name, category, description, price with taxes, `has_side_dish_options` (true for a plate with option slots, read from the list's `has_option_slots`; the name is kept for existing agents). `has_photo` (whether `get_product_photos` has a photo to send; no URL is in the menu). Only products available to the agent: the backend hides the ones staff took off its menu (`available_to_agent: false`) | One `GET /api/products?product_type=SELLABLE,COMPOSITE,BOTH` call |
 | `get_side_dish_options(product_id)` | `{"slots": [...]}`: each slot's name and its choices (`choice_id`, `name`, `default`), no quantities; an empty list when there is nothing to choose. The name is kept for existing agents. The description keeps the agent to each slot's default unless the customer asks, and sends anything else to the line's notes for staff to confirm | `GET /api/products/:id/option-slots` |
+| `get_product_photos(product_id)` | `{"photos": [{"url", "expires_at"}]}`: a signed https URL of the product's 1080px `display` copy, valid 15 minutes, for the channel to send as an image; `{"photos": []}` when the product has no photo. A product not on the agent's menu fails as not found. The description tells the agent to call it only when the customer asks to see a product and never to write the URL in its reply: the channel sends the image itself | `GET /api/products/:id/photo-url` |
 | `get_ordering_availability` | Whether delivery and takeaway are being taken right now: `available`, `reason` (`paused`/`outside_hours`), `paused_reason`, `closes_at`, `next_opens_at`, plus `timezone`. Needs no header; the description tells the agent to call it before taking an order. Creates nothing | `GET /api/organization/settings` (returns only the availability) |
 | `check_delivery_location` | Is the shared pin deliverable, and in which zone. Creates nothing | `GET /api/delivery-zones/check` |
 | `create_delivery_order(order_type, lines, customer_name?, delivery_address?)` | Creates a `takeaway` or `delivery` order (never `dine_in`) for the header phone and, for delivery, the header pin. A line takes `choices` (choice ids) for a plate with slots; there are no side-dish quantities. All ids are generated by the server. Returns it as `awaiting_payment`, each slot plate's line with the choice every slot resolved to. A paused type or one outside its hours fails with a tool error carrying the reason or the next opening | `POST /api/orders`, then `GET /api/products/:id/option-slots` per product to name the resolved choices |

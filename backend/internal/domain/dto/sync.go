@@ -97,6 +97,13 @@ type SyncPushResponse struct {
 
 // SyncPushResult summarizes one run of the edge push loop: how many outbox ops the
 // cloud acked and over how many batches. Used for logging, not transported.
+// ProductPhotoPullResult counts one edge run of the thumbnail download loop.
+type ProductPhotoPullResult struct {
+	Downloaded int
+	Failed     int
+	Removed    int
+}
+
 type SyncPushResult struct {
 	Batches   int
 	PushedOps int
@@ -127,7 +134,8 @@ type ProductSyncPayload struct {
 	UpdatedAt           time.Time       `json:"updated_at"`
 	DeletedAt           *time.Time      `json:"deleted_at,omitempty"`
 	// AvailableToAgent nil (a cloud older than the flag) is stored as true.
-	AvailableToAgent *bool `json:"available_to_agent,omitempty"`
+	AvailableToAgent *bool   `json:"available_to_agent,omitempty"`
+	PhotoKey         *string `json:"photo_key,omitempty"`
 }
 
 type SupplierSyncPayload struct {

@@ -65,6 +65,11 @@ type updateProductInput struct {
 	Body updateProductBody `json:"body" jsonschema:"the product fields to update"`
 }
 
+type uploadProductPhotoInput struct {
+	ProductID string `json:"product_id" jsonschema:"the product id (UUID)"`
+	FilePath  string `json:"file_path" jsonschema:"path on the MCP server host to the JPEG or PNG photo"`
+}
+
 func registerProductTools(s *mcp.Server, c *Client) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_product",
@@ -119,6 +124,17 @@ func registerProductTools(s *mcp.Server, c *Client) {
 		Description: "Update an existing product by id.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateProductInput) (*mcp.CallToolResult, any, error) {
 		body, err := c.Put(ctx, "/api/products/"+url.PathEscape(in.ID), in.Body)
+		if err != nil {
+			return toolError(err)
+		}
+		return ok(body)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "upload_product_photo",
+		Description: "Upload a JPEG or PNG (max 5 MB) on the MCP server host as the product's photo, replacing any existing one.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in uploadProductPhotoInput) (*mcp.CallToolResult, any, error) {
+		body, err := c.UploadFile(ctx, "/api/products/"+url.PathEscape(in.ProductID)+"/photo", nil, "photo", in.FilePath)
 		if err != nil {
 			return toolError(err)
 		}

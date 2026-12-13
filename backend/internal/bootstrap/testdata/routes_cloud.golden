@@ -135,6 +135,10 @@ DELETE /api/products/:id/ingredients/:ingredient_id laguna-escondida/backend/int
 PUT /api/products/:id/ingredients/:ingredient_id laguna-escondida/backend/internal/platform/handler.(*ProductIngredientHandler).UpdateIngredientHandler-fm
 GET /api/products/:id/option-slots laguna-escondida/backend/internal/platform/handler.(*PlateOptionSlotHandler).GetHandler-fm
 PUT /api/products/:id/option-slots laguna-escondida/backend/internal/platform/handler.(*PlateOptionSlotHandler).ReplaceHandler-fm
+DELETE /api/products/:id/photo laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).RemoveHandler-fm
+GET /api/products/:id/photo laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).RedirectThumbHandler-fm
+POST /api/products/:id/photo laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).UploadHandler-fm
+GET /api/products/:id/photo-url laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).PhotoURLHandler-fm
 GET /api/products/:id/suppliers laguna-escondida/backend/internal/platform/handler.(*SupplierHandler).GetProductSuppliersHandler-fm
 POST /api/products/bulk laguna-escondida/backend/internal/platform/handler.(*ProductHandler).BulkCreateProductsHandler-fm
 GET /api/products/categories laguna-escondida/backend/internal/platform/handler.(*ProductHandler).ListCategoriesHandler-fm
@@ -179,6 +183,7 @@ GET /api/support-documents laguna-escondida/backend/internal/platform/handler.(*
 POST /api/support-documents laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).CreateSupportDocumentHandler-fm
 GET /api/support-documents/export laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).ExportSupportDocumentsCSVHandler-fm
 POST /api/support-documents/update-missing-document-urls laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).UpdateMissingSupportDocumentURLsHandler-fm
+GET /api/sync/product-photos/:photo_key laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).NodeThumbHandler-fm
 GET /api/sync/pull laguna-escondida/backend/internal/platform/handler.(*SyncHandler).PullHandler-fm
 GET /api/sync/pull/stock laguna-escondida/backend/internal/platform/handler.(*SyncHandler).PullStockHandler-fm
 POST /api/sync/push laguna-escondida/backend/internal/platform/handler.(*SyncHandler).PushHandler-fm
