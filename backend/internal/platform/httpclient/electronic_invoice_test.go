@@ -3,11 +3,14 @@ package httpclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"laguna-escondida/backend/internal/domain/dto"
+	domainError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/platform/config"
 
 	"github.com/shopspring/decimal"
@@ -668,4 +671,227 @@ func TestCreate_LegacyPayloadWithoutLineTotal(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "100.00", reqBody.Invoice.Items[0].Total)
+}
+
+// Invoice note tests
+
+func testNoteLines() []dto.InvoiceNoteLine {
+	return []dto.InvoiceNoteLine{
+		{
+			Description:        "Plato",
+			Code:               "P1",
+			Quantity:           1,
+			UnitPriceWithTaxes: decimal.RequireFromString("50000.00"),
+			Total:              decimal.RequireFromString("46296.30"),
+			TaxAmount:          decimal.RequireFromString("3703.70"),
+			Taxes: []dto.InvoiceTax{
+				{TaxCode: dto.TaxCodeICO, TaxAmount: "3703.70", Percent: "8.00"},
+			},
+		},
+	}
+}
+
+func testNoteRequest() *dto.CreateInvoiceNoteProviderRequest {
+	return &dto.CreateInvoiceNoteProviderRequest{
+		ID:              "note-uuid-1",
+		Prefix:          "NCR",
+		Tascode:         "TAS-INV-1",
+		DiscrepancyCode: 1,
+		Reason:          "Devolución de un plato",
+		Lines:           testNoteLines(),
+		TotalAmount:     decimal.RequireFromString("46296.30"),
+		TaxAmount:       decimal.RequireFromString("3703.70"),
+		PayAmount:       decimal.RequireFromString("50000.00"),
+	}
+}
+
+func noteSuccessBody() string {
+	return `{"invoiceResult":{"status":{"code":200,"text":"OK"},"document":{"tascode":"TAS-NOTE-1","document":"NCR-0000002","CUDE":"CUDE-1"}}}`
+}
+
+func decodeBody(t *testing.T, r *http.Request) map[string]any {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+	return body
+}
+
+func TestCreateCreditNote_Success(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "POST", r.Method)
+		assert.Equal(t, "/facturacion.v30/creditNote/", r.URL.Path)
+		user, pass, ok := r.BasicAuth()
+		assert.True(t, ok)
+		assert.Equal(t, "testuser", user)
+		assert.Equal(t, "testpass", pass)
+
+		body := decodeBody(t, r)
+		note, ok := body["creditNote"].(map[string]any)
+		require.True(t, ok, "root key must be creditNote")
+		assert.Equal(t, "NCR", note["prefix"])
+		assert.Equal(t, "TAS-INV-1", note["tascode"])
+		assert.Equal(t, "note-uuid-1", note["intID"])
+		assert.Equal(t, "1", note["discrepancyCode"])
+		assert.Equal(t, "Devolución de un plato", note["note2"])
+		assert.NotContains(t, note, "rangeKey")
+
+		amounts, _ := note["amounts"].(map[string]any)
+		assert.Equal(t, "46296.30", amounts["totalAmount"])
+		assert.Equal(t, "0.00", amounts["discountAmount"])
+		assert.Equal(t, "0.00", amounts["extraAmount"])
+		assert.Equal(t, "3703.70", amounts["taxAmount"])
+		assert.Equal(t, "50000.00", amounts["payAmount"])
+
+		items, _ := note["items"].([]any)
+		require.Len(t, items, 1)
+		item, _ := items[0].(map[string]any)
+		assert.Equal(t, "46296.30", item["total"])
+		assert.Equal(t, "46296.30", item["unitPrice"])
+		// LaFactura refuses a note item with an empty brand or model (creditNote/items(1)/brand no puede estar vacio).
+		assert.Equal(t, "unknown", item["brand"])
+		assert.Equal(t, "unknown", item["model"])
+		taxes, _ := item["taxes"].([]any)
+		require.Len(t, taxes, 1)
+		tax, _ := taxes[0].(map[string]any)
+		assert.Equal(t, "04", tax["ID"])
+		assert.Equal(t, "8.00", tax["percent"])
+		assert.Equal(t, "3703.70", tax["taxAmount"])
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(noteSuccessBody()))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	res, err := createTestClient(server).CreateCreditNote(context.Background(), testNoteRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, "TAS-NOTE-1", res.Tascode)
+	assert.Equal(t, "NCR-0000002", res.DocumentNumber)
+	assert.Equal(t, "CUDE-1", res.CUDE)
+}
+
+func TestCreateCreditNote_APIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"invoiceResult":{"status":{"code":400,"text":"Rango no activo"}}}`))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	res, err := createTestClient(server).CreateCreditNote(context.Background(), testNoteRequest())
+
+	assert.Nil(t, res)
+	var providerErr *domainError.ProviderError
+	require.True(t, errors.As(err, &providerErr))
+	assert.Equal(t, "Rango no activo", providerErr.Text)
+}
+
+func TestCreateDebitNote_Success(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/facturacion.v30/debitNote/", r.URL.Path)
+		body := decodeBody(t, r)
+		note, ok := body["debitNote"].(map[string]any)
+		require.True(t, ok, "root key must be debitNote")
+		assert.Equal(t, "ND", note["prefix"])
+		assert.Equal(t, "RK-9", note["rangeKey"])
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(noteSuccessBody()))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	req := testNoteRequest()
+	req.Prefix = "ND"
+	req.RangeKey = "RK-9"
+	res, err := createTestClient(server).CreateDebitNote(context.Background(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, "TAS-NOTE-1", res.Tascode)
+}
+
+func TestCreateDebitNote_NoRangeKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := decodeBody(t, r)
+		note, _ := body["debitNote"].(map[string]any)
+		assert.NotContains(t, note, "rangeKey")
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(noteSuccessBody()))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	req := testNoteRequest()
+	req.Prefix = "ND"
+	_, err := createTestClient(server).CreateDebitNote(context.Background(), req)
+
+	require.NoError(t, err)
+}
+
+func TestVoidInvoice_Success(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/facturacion.v30/creditNote/", r.URL.Path)
+		body := decodeBody(t, r)
+		del, ok := body["deleteInvoice"].(map[string]any)
+		require.True(t, ok, "root key must be deleteInvoice")
+		assert.Equal(t, "TAS-INV-1", del["tascode"])
+		assert.Equal(t, "void-uuid-1", del["intID"])
+		assert.Equal(t, "Factura emitida por error", del["description"])
+		assert.Equal(t, "NCR", del["prefix"])
+		assert.Len(t, del, 4)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"invoiceResult":{"status":{"code":"200","text":"OK"},"documento":{"tascode":"TAS-VOID-1","document":"NCR-0000003","CUDE":"CUDE-V"}}}`))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	res, err := createTestClient(server).VoidInvoice(context.Background(), &dto.VoidInvoiceProviderRequest{
+		ID:      "void-uuid-1",
+		Prefix:  "NCR",
+		Tascode: "TAS-INV-1",
+		Reason:  "Factura emitida por error",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "TAS-VOID-1", res.Tascode)
+	assert.Equal(t, "NCR-0000003", res.DocumentNumber)
+	assert.Equal(t, "CUDE-V", res.CUDE)
+}
+
+func TestGet_Process(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"invoiceResult":{"status":{"code":200,"text":"OK"},"document":{"process":2,"PDF":"p"}}}`))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	resp, err := createTestClient(server).Get(context.Background(), "TAS")
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, resp.Process)
+}
+
+func TestCreateCreditNote_ProviderThatNeverAnswersTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	previous := noteRequestTimeout
+	noteRequestTimeout = 50 * time.Millisecond
+	defer func() { noteRequestTimeout = previous }()
+
+	res, err := createTestClient(server).CreateCreditNote(context.Background(), testNoteRequest())
+
+	assert.Nil(t, res)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "testpass")
 }

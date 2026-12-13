@@ -38,6 +38,11 @@ const DOCUMENT_TYPES: { value: DocumentType; label: string }[] = [
   { value: "NIT", label: "NIT" },
 ];
 
+// The API sends rates as fractions ("0.08" is 8%); rounding hides float noise like 7.000000000000001.
+function ratePercent(rate: string | undefined): number {
+  return Math.round(parseFloat(rate || "0") * 10000) / 100;
+}
+
 export default function InvoiceForm({
   onSubmit,
   onCancel,
@@ -834,11 +839,11 @@ export default function InvoiceForm({
                         </div>
                         <div>
                           <strong>IVA:</strong>{" "}
-                          {itemSelectedProduct[index]!.vat}%
+                          {ratePercent(itemSelectedProduct[index]!.vat)}%
                         </div>
                         <div>
                           <strong>ICO:</strong>{" "}
-                          {itemSelectedProduct[index]!.ico}%
+                          {ratePercent(itemSelectedProduct[index]!.ico)}%
                         </div>
                       </div>
                     </div>

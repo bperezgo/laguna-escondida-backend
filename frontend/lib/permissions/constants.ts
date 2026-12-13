@@ -31,6 +31,10 @@ export const PERMISSIONS = {
   INVOICES_CREATE: "invoices:create",
   INVOICES_EXPORT: "invoices:export",
 
+  // Invoice notes (cloud only)
+  INVOICE_NOTES_READ: "invoice-notes:read",
+  INVOICE_NOTES_CREATE: "invoice-notes:create",
+
   // Commands
   COMMANDS_READ: "commands:read",
   COMMANDS_UPDATE: "commands:update",

@@ -9,9 +9,11 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"laguna-escondida/backend/internal/domain/dto"
+	domainError "laguna-escondida/backend/internal/domain/error"
 	"laguna-escondida/backend/internal/platform/config"
 	"laguna-escondida/backend/internal/platform/shared/utils"
 
@@ -590,7 +592,235 @@ func (c *ElectronicInvoiceClient) Get(ctx context.Context, invoiceID string) (re
 	return &dto.VerifyInvoiceStatusResponse{
 		StatusCode: verifyResp.InvoiceResult.Status.Code,
 		StatusText: verifyResp.InvoiceResult.Status.Text,
+		Process:    verifyResp.InvoiceResult.Document.Process,
 		PDF:        verifyResp.InvoiceResult.Document.PDF,
 		XML:        verifyResp.InvoiceResult.Document.ATTACHED,
+	}, nil
+}
+
+type creditNoteRequest struct {
+	CreditNote noteRequestData `json:"creditNote"`
+}
+
+type debitNoteRequest struct {
+	DebitNote noteRequestData `json:"debitNote"`
+}
+
+type deleteInvoiceRequest struct {
+	DeleteInvoice deleteInvoiceData `json:"deleteInvoice"`
+}
+
+type noteRequestData struct {
+	Prefix          string        `json:"prefix"`
+	RangeKey        string        `json:"rangeKey,omitempty"`
+	Tascode         string        `json:"tascode"`
+	IntID           string        `json:"intID"`
+	IssueDate       string        `json:"issueDate"`
+	IssueTime       string        `json:"issueTime"`
+	DiscrepancyCode string        `json:"discrepancyCode"`
+	Note1           string        `json:"note1"`
+	Note2           string        `json:"note2"`
+	Amounts         noteAmounts   `json:"amounts"`
+	Items           []invoiceItem `json:"items"`
+}
+
+type noteAmounts struct {
+	TotalAmount    string `json:"totalAmount"`
+	DiscountAmount string `json:"discountAmount"`
+	ExtraAmount    string `json:"extraAmount"`
+	TaxAmount      string `json:"taxAmount"`
+	PayAmount      string `json:"payAmount"`
+}
+
+type deleteInvoiceData struct {
+	Tascode     string `json:"tascode"`
+	IntID       string `json:"intID"`
+	Description string `json:"description"`
+	Prefix      string `json:"prefix"`
+}
+
+type noteResponse struct {
+	InvoiceResult noteResult `json:"invoiceResult"`
+}
+
+// Credit and debit notes answer under "document", a void under "documento"; the status code
+// is a number on one and a string on the other.
+type noteResult struct {
+	Status    noteStatus   `json:"status"`
+	Document  noteDocument `json:"document"`
+	Documento noteDocument `json:"documento"`
+}
+
+type noteStatus struct {
+	Code flexibleInt `json:"code"`
+	Text string      `json:"text"`
+}
+
+type noteDocument struct {
+	Tascode  string `json:"tascode"`
+	Document string `json:"document"`
+	CUDE     string `json:"CUDE"`
+}
+
+type flexibleInt int
+
+func (f *flexibleInt) UnmarshalJSON(data []byte) error {
+	raw := strings.Trim(strings.TrimSpace(string(data)), `"`)
+	if raw == "" || raw == "null" {
+		*f = 0
+		return nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return fmt.Errorf("invalid status code in provider response: %w", err)
+	}
+	*f = flexibleInt(n)
+	return nil
+}
+
+func bogotaNow() time.Time {
+	loc, err := time.LoadLocation("America/Bogota")
+	if err != nil {
+		loc = time.FixedZone("UTC-5", -5*60*60)
+	}
+	return time.Now().In(loc)
+}
+
+func buildNoteData(req *dto.CreateInvoiceNoteProviderRequest) noteRequestData {
+	now := bogotaNow()
+	payAmount := req.PayAmount.StringFixed(2)
+
+	items := lo.Map(req.Lines, func(line dto.InvoiceNoteLine, _ int) invoiceItem {
+		code := line.Code
+		if code == "" {
+			code = "NOTA"
+		}
+		quantity := decimal.NewFromInt(int64(line.Quantity))
+		return invoiceItem{
+			Quantity:    quantity.StringFixed(2),
+			UnitPrice:   line.Total.Div(quantity).Round(2).StringFixed(2),
+			Total:       line.Total.StringFixed(2),
+			Description: line.Description,
+			// Required non-empty by LaFactura; note lines carry no category, so use the invoice path's fallback.
+			Brand: unknown,
+			Model: unknown,
+			Code:  code,
+			Taxes: lo.Map(line.Taxes, func(tax dto.InvoiceTax, _ int) invoiceTax {
+				return invoiceTax{ID: mapTaxCodeToID(tax.TaxCode), TaxAmount: tax.TaxAmount, Percent: tax.Percent}
+			}),
+		}
+	})
+
+	return noteRequestData{
+		Prefix:          req.Prefix,
+		RangeKey:        req.RangeKey,
+		Tascode:         req.Tascode,
+		IntID:           req.ID,
+		IssueDate:       now.Format("20060102"),
+		IssueTime:       now.Format("150405"),
+		DiscrepancyCode: strconv.Itoa(req.DiscrepancyCode),
+		Note1:           utils.NumberToWords(payAmount),
+		Note2:           req.Reason,
+		Amounts: noteAmounts{
+			TotalAmount:    req.TotalAmount.StringFixed(2),
+			DiscountAmount: "0.00",
+			ExtraAmount:    "0.00",
+			TaxAmount:      req.TaxAmount.StringFixed(2),
+			PayAmount:      payAmount,
+		},
+		Items: items,
+	}
+}
+
+func (c *ElectronicInvoiceClient) CreateCreditNote(
+	ctx context.Context,
+	req *dto.CreateInvoiceNoteProviderRequest,
+) (*dto.IssuedInvoiceNote, error) {
+	return c.postNote(ctx, "creditNote", creditNoteRequest{CreditNote: buildNoteData(req)})
+}
+
+func (c *ElectronicInvoiceClient) CreateDebitNote(
+	ctx context.Context,
+	req *dto.CreateInvoiceNoteProviderRequest,
+) (*dto.IssuedInvoiceNote, error) {
+	return c.postNote(ctx, "debitNote", debitNoteRequest{DebitNote: buildNoteData(req)})
+}
+
+// VoidInvoice goes to the creditNote endpoint: LaFactura builds the total credit note itself.
+func (c *ElectronicInvoiceClient) VoidInvoice(
+	ctx context.Context,
+	req *dto.VoidInvoiceProviderRequest,
+) (*dto.IssuedInvoiceNote, error) {
+	return c.postNote(ctx, "creditNote", deleteInvoiceRequest{DeleteInvoice: deleteInvoiceData{
+		Tascode:     req.Tascode,
+		IntID:       req.ID,
+		Description: req.Reason,
+		Prefix:      req.Prefix,
+	}})
+}
+
+// noteRequestTimeout bounds a note call: the invoice's row lock is held while it runs, and the
+// shared HTTP client has no timeout of its own.
+var noteRequestTimeout = 30 * time.Second
+
+func (c *ElectronicInvoiceClient) postNote(ctx context.Context, endpoint string, payload any) (res *dto.IssuedInvoiceNote, err error) {
+	ctx, cancel := context.WithTimeout(ctx, noteRequestTimeout)
+	defer cancel()
+
+	jsonData, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal %s request: %w", endpoint, err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/facturacion.v30/%s/", c.url, endpoint), bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	auth := base64.StdEncoding.EncodeToString([]byte(c.user + ":" + c.password))
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Basic "+auth)
+
+	resp, err := c.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send request: %w", err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = closeErr
+		}
+	}()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s API returned status %d", endpoint, resp.StatusCode)
+	}
+
+	var noteResp noteResponse
+	if err := json.Unmarshal(body, &noteResp); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	result := noteResp.InvoiceResult
+	if result.Status.Code != 200 {
+		return nil, &domainError.ProviderError{Text: result.Status.Text}
+	}
+
+	doc := result.Document
+	if doc.Tascode == "" {
+		doc = result.Documento
+	}
+	if doc.Tascode == "" {
+		return nil, fmt.Errorf("%s API answered without a document", endpoint)
+	}
+
+	return &dto.IssuedInvoiceNote{
+		Tascode:        doc.Tascode,
+		DocumentNumber: doc.Document,
+		CUDE:           doc.CUDE,
 	}, nil
 }

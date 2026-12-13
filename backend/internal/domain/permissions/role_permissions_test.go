@@ -407,3 +407,37 @@ func TestGetPermissionsForRoles_CatalogImportOnlyForAdmin(t *testing.T) {
 		assert.NotContains(t, GetPermissionsForRoles([]int{role}), CatalogImport, "role %d", role)
 	}
 }
+
+func TestInvoiceNotesPermissions_ByRole(t *testing.T) {
+	tests := []struct {
+		name   string
+		roleID int
+		read   bool
+		create bool
+	}{
+		{"Admin", RoleAdmin, true, true},
+		{"Manager", RoleManager, true, false},
+		{"Accountant", RoleAccountant, true, false},
+		{"Server", RoleServer, false, false},
+		{"Cooker", RoleCooker, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			perms := GetPermissionsForRoles([]int{tt.roleID})
+
+			assert.Equal(t, tt.read, HasPermission([]int{tt.roleID}, InvoiceNotesRead))
+			assert.Equal(t, tt.create, HasPermission([]int{tt.roleID}, InvoiceNotesCreate))
+			assert.Equal(t, tt.read, containsPermission(perms, InvoiceNotesRead))
+			assert.Equal(t, tt.create, containsPermission(perms, InvoiceNotesCreate))
+		})
+	}
+}
+
+func containsPermission(perms []Permission, want Permission) bool {
+	for _, p := range perms {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}

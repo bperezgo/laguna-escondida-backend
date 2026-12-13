@@ -46,6 +46,8 @@ func TestPermissionConstants(t *testing.T) {
 		{"StockUpdate", StockUpdate, "stock:update"},
 		{"SuppliersDelete", SuppliersDelete, "suppliers:delete"},
 		{"EdgeUpdate", EdgeUpdate, "edge:update"},
+		{"InvoiceNotesRead", InvoiceNotesRead, "invoice-notes:read"},
+		{"InvoiceNotesCreate", InvoiceNotesCreate, "invoice-notes:create"},
 	}
 
 	for _, tt := range tests {

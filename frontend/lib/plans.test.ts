@@ -4,6 +4,7 @@ import { featureVisible, pageVisible, planRequiredNotice, PLAN_CARDS, PLANS, REC
 
 const gated = [
   "/invoices",
+  "/invoice-notes",
   "/support-documents",
   "/reservations",
   "/deliveries",
@@ -23,6 +24,7 @@ test("starter hides every gated page and keeps core", () => {
 test("einvoicing adds invoices and support documents only", () => {
   assert.equal(pageVisible("/invoices", "einvoicing", false), true);
   assert.equal(pageVisible("/support-documents", "einvoicing", false), true);
+  assert.equal(pageVisible("/invoice-notes", "einvoicing", false), true);
   assert.equal(pageVisible("/reservations", "einvoicing", false), false);
   assert.equal(pageVisible("/ajustes/integraciones", "einvoicing", false), false);
   assert.equal(featureVisible("agents", "einvoicing", false), false);

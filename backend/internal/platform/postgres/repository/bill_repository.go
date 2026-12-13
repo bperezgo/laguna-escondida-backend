@@ -197,10 +197,16 @@ func (r *BillRepository) Create(ctx context.Context, bill *bill.Aggregate, produ
 			return err
 		}
 
+		// The invoice is rebuilt from these rows, so they must carry the quantities the totals were computed with.
+		quantities := make(map[string]int, len(billDTO.Products))
+		for _, line := range billDTO.Products {
+			quantities[line.ProductID] += line.Quantity
+		}
 		for _, product := range products {
 			if err := tx.Create(&billProductModel{
 				BillID:    bm.ID,
 				ProductID: product.ID,
+				Quantity:  quantities[product.ID],
 				CreatedAt: time.Now(),
 				UpdatedAt: time.Now(),
 			}).Error; err != nil {
@@ -274,8 +280,10 @@ func (r *BillRepository) FindByCriteria(ctx context.Context, criteria *dto.BillC
 		return nil, 0, err
 	}
 
-	var bills []billModel
+	var bills []billWithCredits
 	if err := query.
+		Select("bills.*, COALESCE(credits.credited_amount, 0) AS credited_amount, COALESCE(credits.voided, false) AS voided").
+		Joins(creditsLateralJoin).
 		Order("created_at DESC").
 		Offset(criteria.GetOffset()).
 		Limit(criteria.GetLimit()).
@@ -337,12 +345,42 @@ func (r *BillRepository) FindByCriteria(ctx context.Context, criteria *dto.BillC
 			CustomerID:     customerID,
 			PDFStoragePath: bill.PDFStoragePath,
 			XMLStoragePath: bill.XMLStoragePath,
+			CreditedAmount: bill.CreditedAmount,
+			Voided:         bill.Voided,
 			CreatedAt:      bill.CreatedAt,
 		}
 	}
 
 	return invoices, totalCount, nil
 }
+
+// billWithCredits is a bill's list columns plus what its invoice notes add up to.
+type billWithCredits struct {
+	ID             string          `gorm:"column:id"`
+	BillOwnerID    *string         `gorm:"column:bill_owner_id"`
+	TotalAmount    decimal.Decimal `gorm:"column:total_amount"`
+	DiscountAmount decimal.Decimal `gorm:"column:discount_amount"`
+	VAT            decimal.Decimal `gorm:"column:vat"`
+	ICO            decimal.Decimal `gorm:"column:ico"`
+	Tip            decimal.Decimal `gorm:"column:tip"`
+	DocumentURL    *string         `gorm:"column:document_url"`
+	PDFStoragePath *string         `gorm:"column:pdf_storage_path"`
+	XMLStoragePath *string         `gorm:"column:xml_storage_path"`
+	CUFE           *string         `gorm:"column:cufe"`
+	Tascode        *string         `gorm:"column:tascode"`
+	CreatedAt      time.Time       `gorm:"column:created_at"`
+	CreditedAmount decimal.Decimal `gorm:"column:credited_amount"`
+	Voided         bool            `gorm:"column:voided"`
+}
+
+// The credit definitions are the ledger's (design D4); a rejected note counts for nothing.
+const creditsLateralJoin = `LEFT JOIN LATERAL (
+	SELECT
+		SUM(CASE WHEN n.kind IN ('credit', 'void') THEN n.pay_amount ELSE 0 END) AS credited_amount,
+		COALESCE(BOOL_OR(n.kind = 'void' OR (n.kind = 'credit' AND n.discrepancy_code = 2)), false) AS voided
+	FROM invoice_notes n
+	WHERE n.bill_id = bills.id AND n.organization_id = bills.organization_id AND n.status <> 'rejected'
+) credits ON true`
 
 func (r *BillRepository) FindAllByCriteria(ctx context.Context, criteria *dto.BillCriteria) ([]dto.InvoiceListItem, error) {
 	db, err := postgres.TenantDB(ctx, r.db)

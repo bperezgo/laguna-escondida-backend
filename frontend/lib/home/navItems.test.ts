@@ -6,7 +6,7 @@ import { showApiKeysCard } from "../settings/apiKeys.ts";
 
 const everything = () => true;
 const hrefs = (items: { href: string }[]) => items.map((i) => i.href);
-const gated = ["/invoices", "/support-documents", "/reservations", "/deliveries", "/my-deliveries"];
+const gated = ["/invoices", "/invoice-notes", "/support-documents", "/reservations", "/deliveries", "/my-deliveries"];
 
 test("a starter admin sees no invoices, support documents, reservations or deliveries", () => {
   const shown = hrefs(visibleNavItems({ hasPermission: everything, plan: "starter", isEdge: false, isAdmin: true }));
@@ -74,4 +74,23 @@ test("the subscription section is for whoever manages billing, on every plan and
   const manager = (p: string) => p !== "billing:manage";
   assert.ok(!hrefs(visibleSettingsSections({ hasPermission: manager, plan: "full", isEdge: false })).includes("/ajustes/suscripcion"));
   assert.ok(!hrefs(visibleNavItems({ hasPermission: everything, plan: "full", isEdge: true, isAdmin: true })).includes("/ajustes"));
+});
+
+test("invoice notes need their own read permission and are cloud only", () => {
+  const ctx = { plan: "full", isEdge: false, isAdmin: true };
+  const withoutIt = hrefs(visibleNavItems({ ...ctx, hasPermission: (p) => p === "invoices:read" }));
+  const withIt = hrefs(visibleNavItems({ ...ctx, hasPermission: (p) => p === "invoice-notes:read" }));
+  const onTheBox = hrefs(visibleNavItems({ ...ctx, isEdge: true, hasPermission: everything }));
+
+  assert.ok(!withoutIt.includes("/invoice-notes"));
+  assert.deepEqual(withIt, ["/invoice-notes"]);
+  assert.ok(!onTheBox.includes("/invoice-notes"));
+});
+
+test("einvoicing shows the invoice notes and starter hides them", () => {
+  const einvoicing = hrefs(visibleNavItems({ hasPermission: everything, plan: "einvoicing", isEdge: false, isAdmin: true }));
+  const starter = hrefs(visibleNavItems({ hasPermission: everything, plan: "starter", isEdge: false, isAdmin: true }));
+
+  assert.ok(einvoicing.includes("/invoice-notes"));
+  assert.ok(!starter.includes("/invoice-notes"));
 });

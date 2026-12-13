@@ -84,3 +84,31 @@ func TestStarterPlan_RefusedOnlyOnNonCoreRoutes(t *testing.T) {
 	}
 	assert.Positive(t, gated)
 }
+
+func TestStarterPlan_RefusesInvoiceNotes(t *testing.T) {
+	jwtService := service.NewJWTService("test-secret", tenant.AnyOrganization())
+	jwtService.EnforceOrganizationAccess(service.NewOrganizationAccessService(fixedAccess{dto.OrganizationAccess{Status: "active", Plan: "starter"}}))
+	token, err := jwtService.GenerateToken("019a0000-0000-7000-8000-0000000000bb", testOrgID, "admin@example.com", []int{permissions.RoleAdmin})
+	require.NoError(t, err)
+	router := fullRouter(config.ModeCloud, jwtService)
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/invoice-notes"},
+		{http.MethodPost, "/api/invoice-notes/void"},
+		{http.MethodGet, "/api/invoice-notes"},
+		{http.MethodGet, "/api/invoice-notes/invoices/019a0000-0000-7000-8000-0000000000cc"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		var body struct {
+			Code string `json:"code"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+		assert.Equal(t, http.StatusForbidden, rec.Code, route.method+" "+route.path)
+		assert.Equal(t, "plan_required", body.Code, route.method+" "+route.path)
+	}
+}

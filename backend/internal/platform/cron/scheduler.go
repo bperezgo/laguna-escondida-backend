@@ -18,10 +18,12 @@ type Scheduler struct {
 	supportDocumentService   *service.SupportDocumentService
 	invoiceSubmissionService *service.InvoiceSubmissionService
 	stockReconciliation      *service.StockReconciliationService
+	invoiceNoteService       *service.InvoiceNoteService
 	invoiceCron              string
 	supportDocumentCron      string
 	invoiceSubmitCron        string
 	stockReconcileCron       string
+	invoiceNoteStatusCron    string
 	logger                   *slog.Logger
 }
 
@@ -33,10 +35,12 @@ func NewScheduler(
 	supportDocumentService *service.SupportDocumentService,
 	invoiceSubmissionService *service.InvoiceSubmissionService,
 	stockReconciliation *service.StockReconciliationService,
+	invoiceNoteService *service.InvoiceNoteService,
 	invoiceCron string,
 	supportDocumentCron string,
 	invoiceSubmitCron string,
 	stockReconcileCron string,
+	invoiceNoteStatusCron string,
 	logger *slog.Logger,
 ) (*Scheduler, error) {
 	scheduler, err := gocron.NewScheduler()
@@ -51,10 +55,12 @@ func NewScheduler(
 		supportDocumentService:   supportDocumentService,
 		invoiceSubmissionService: invoiceSubmissionService,
 		stockReconciliation:      stockReconciliation,
+		invoiceNoteService:       invoiceNoteService,
 		invoiceCron:              invoiceCron,
 		supportDocumentCron:      supportDocumentCron,
 		invoiceSubmitCron:        invoiceSubmitCron,
 		stockReconcileCron:       stockReconcileCron,
+		invoiceNoteStatusCron:    invoiceNoteStatusCron,
 		logger:                   logger,
 	}, nil
 }
@@ -117,6 +123,17 @@ func (s *Scheduler) registerJobs() error {
 	}
 
 	s.logger.Info("Registered cron job: reconcileStock", slog.String("cron", s.stockReconcileCron))
+
+	_, err = s.scheduler.NewJob(
+		gocron.CronJob(s.invoiceNoteStatusCron, false),
+		gocron.NewTask(s.updateInvoiceNoteStatusesJob),
+	)
+	if err != nil {
+		s.logger.Error("Failed to register updateInvoiceNoteStatuses cron job", slog.Any("error", err))
+		return err
+	}
+
+	s.logger.Info("Registered cron job: updateInvoiceNoteStatuses", slog.String("cron", s.invoiceNoteStatusCron))
 	return nil
 }
 
@@ -180,6 +197,11 @@ func (s *Scheduler) reconcileStock(ctx context.Context) error {
 func (s *Scheduler) submitPendingInvoicesJob() {
 	s.logger.Info("Cron job started: submitPendingInvoices")
 	s.forEachOrganization("submitPendingInvoices", service.EInvoicingOrganizations, s.invoiceSubmissionService.SubmitDue)
+}
+
+func (s *Scheduler) updateInvoiceNoteStatusesJob() {
+	s.logger.Info("Cron job started: updateInvoiceNoteStatuses")
+	s.forEachOrganization("updateInvoiceNoteStatuses", service.EInvoicingOrganizations, s.invoiceNoteService.UpdatePendingStatuses)
 }
 
 func (s *Scheduler) updateMissingDocumentURLsJob() {

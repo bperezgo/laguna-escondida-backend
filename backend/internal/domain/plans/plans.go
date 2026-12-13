@@ -44,6 +44,7 @@ type RouteRule struct {
 var Routes = []RouteRule{
 	{Prefix: "/api/invoices", Feature: FeatureEInvoicing},
 	{Prefix: "/api/support-documents", Feature: FeatureEInvoicing},
+	{Prefix: "/api/invoice-notes", Feature: FeatureEInvoicing},
 	{Prefix: "/api/reservations", Feature: FeatureCustomerChannels},
 	{Prefix: "/api/sse/reservations", Feature: FeatureCustomerChannels, Exact: true},
 	{Prefix: "/api/contacts", Feature: FeatureCustomerChannels},

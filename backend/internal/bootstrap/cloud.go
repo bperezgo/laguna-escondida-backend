@@ -184,6 +184,9 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		c.pendingInvoiceRepo, c.billRepo, electronicInvoiceClient, c.unitOfWork, c.syncOutboxRepo,
 		c.einvoicingSettingsRepo, c.syncIdentity, logger,
 	)
+	invoiceNoteService := service.NewInvoiceNoteService(
+		electronicInvoiceClient, repository.NewInvoiceNoteRepository(db), c.pendingInvoiceRepo, c.einvoicingSettingsRepo, infra.Storage,
+	)
 
 	c.app.background = append(c.app.background,
 		newBackgroundLoop(func(ctx context.Context) { settingsCache.Sweep(ctx, time.Minute) }),
@@ -196,7 +199,8 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		build: func() (scheduler, error) {
 			return cron.NewScheduler(
 				c.organizationRunner, invoiceService, supportDocService, invoiceSubmissionService, c.stockReconciliationService,
-				cfg.InvoiceURLCron, cfg.SupportDocumentURLCron, cfg.InvoiceSubmitCron, cfg.StockReconcileCron,
+				invoiceNoteService,
+				cfg.InvoiceURLCron, cfg.SupportDocumentURLCron, cfg.InvoiceSubmitCron, cfg.StockReconcileCron, cfg.InvoiceNoteStatusCron,
 				logger,
 			)
 		},
@@ -395,6 +399,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		invoice:               handler.NewInvoiceHandler(invoiceService, documentURLMaintenance),
 		productPhoto:          productPhoto,
 		supportDocument:       handler.NewSupportDocumentHandler(supportDocService, documentURLMaintenance),
+		invoiceNote:           handler.NewInvoiceNoteHandler(invoiceNoteService),
 		sync:                  handler.NewSyncHandler(syncService, syncReferenceService),
 		minEdgeVersion:        cfg.MinEdgeVersion,
 		nodeRefusalRetryAfter: cfg.NodeRefusalRetryAfter,

@@ -95,6 +95,9 @@ export interface InvoiceListItem {
   cufe: string;
   tascode: string;
   customer_id: string | null;
+  /** Credit notes and voids that were not rejected; absent from a backend older than invoice notes. */
+  credited_amount?: string;
+  voided?: boolean;
   created_at: string;
   /** Optional — present once the backend reports submission lifecycle. */
   submission_status?: InvoiceSubmissionStatus;

@@ -57,6 +57,10 @@ GET /api/financial/summary laguna-escondida/backend/internal/platform/handler.(*
 GET /api/health laguna-escondida/backend/internal/platform/handler.HealthCheckHandler
 GET /api/invitations/:token laguna-escondida/backend/internal/platform/handler.(*InvitationHandler).LookupHandler-fm
 POST /api/invitations/:token/accept laguna-escondida/backend/internal/platform/handler.(*InvitationHandler).AcceptHandler-fm
+GET /api/invoice-notes laguna-escondida/backend/internal/platform/handler.(*InvoiceNoteHandler).ListNotesHandler-fm
+POST /api/invoice-notes laguna-escondida/backend/internal/platform/handler.(*InvoiceNoteHandler).CreateNoteHandler-fm
+GET /api/invoice-notes/invoices/:bill_id laguna-escondida/backend/internal/platform/handler.(*InvoiceNoteHandler).InvoiceForNotesHandler-fm
+POST /api/invoice-notes/void laguna-escondida/backend/internal/platform/handler.(*InvoiceNoteHandler).VoidInvoiceHandler-fm
 GET /api/invoices laguna-escondida/backend/internal/platform/handler.(*InvoiceHandler).ListInvoicesHandler-fm
 POST /api/invoices laguna-escondida/backend/internal/platform/handler.(*InvoiceHandler).CreateElectronicInvoiceHandler-fm
 GET /api/invoices/export laguna-escondida/backend/internal/platform/handler.(*InvoiceHandler).ExportInvoicesCSVHandler-fm

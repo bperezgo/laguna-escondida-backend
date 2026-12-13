@@ -1440,6 +1440,23 @@ curl -X PUT "$BASE_URL/platform/organizations/ORG_ID/einvoicing" \
   -d '{ "invoice_prefix": "MUE", "support_document_prefix": "DSM" }'
 ```
 
+### Set the Credit-Note, Debit-Note Prefixes and the Debit-Note Range Key
+
+The PUT replaces the whole set: send every field you want to keep. The note fields are optional and empty by default; see [invoice notes](../api/invoice-notes.md).
+
+```bash
+curl -X PUT "$BASE_URL/platform/organizations/ORG_ID/einvoicing" \
+  -H "X-API-Key: $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "invoice_prefix": "MUE",
+    "support_document_prefix": "DSM",
+    "credit_note_prefix": "NCM",
+    "debit_note_prefix": "NDM",
+    "debit_note_range_key": "RANGE-KEY-FROM-LAFACTURA"
+  }'
+```
+
 ---
 
 ## Organization API Keys (cloud only, admin API key)
@@ -1589,6 +1606,71 @@ curl -X GET "$BASE_URL/invoices/export" \
 curl -X GET "$BASE_URL/invoices/export?created_at_start=2024-01-01T00:00:00Z&created_at_end=2024-12-31T23:59:59Z" \
   -H "Authorization: Bearer $TOKEN" \
   -o facturas_2024.csv
+```
+
+---
+
+## Invoice Notes (cloud only)
+
+Credit notes, debit notes and voids on an accepted electronic invoice. `id` is a UUID the client generates once per note; repeating a request with the same `id` returns the stored note. See [invoice notes](../api/invoice-notes.md).
+
+### The Invoice's Credit Position and Lines
+
+```bash
+curl -X GET "$BASE_URL/invoice-notes/invoices/BILL_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+### Create a Credit Note (return 1 unit of invoice line 0, plus a free-form line)
+
+```bash
+curl -X POST "$BASE_URL/invoice-notes" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "0190a000-0000-7000-8000-0000000000e1",
+    "bill_id": "BILL_ID",
+    "kind": "credit",
+    "discrepancy_code": 1,
+    "reason": "Devolución de un plato",
+    "lines": [
+      { "source_line": 0, "quantity": 1 },
+      { "description": "Ajuste", "code": "AJUSTE", "quantity": 1, "unit_price_with_taxes": "5000.00", "vat_rate": "0", "ico_rate": "0.08" }
+    ]
+  }'
+```
+
+### Create a Debit Note
+
+```bash
+curl -X POST "$BASE_URL/invoice-notes" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "0190a000-0000-7000-8000-0000000000e3",
+    "bill_id": "BILL_ID",
+    "kind": "debit",
+    "discrepancy_code": 1,
+    "reason": "Intereses de mora",
+    "lines": [
+      { "description": "Intereses", "quantity": 1, "unit_price_with_taxes": "10800", "vat_rate": "0", "ico_rate": "0.08" }
+    ]
+  }'
+```
+
+### Void an Invoice
+
+```bash
+curl -X POST "$BASE_URL/invoice-notes/void" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "0190a000-0000-7000-8000-0000000000e2", "bill_id": "BILL_ID", "reason": "Factura emitida por error" }'
+```
+
+### List the Notes (all, or one invoice's)
+
+```bash
+curl -X GET "$BASE_URL/invoice-notes?page=1&page_size=20" -H "Authorization: Bearer $TOKEN"
+curl -X GET "$BASE_URL/invoice-notes?bill_id=BILL_ID" -H "Authorization: Bearer $TOKEN"
 ```
 
 ---

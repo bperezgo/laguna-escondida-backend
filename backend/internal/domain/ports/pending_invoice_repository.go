@@ -28,6 +28,9 @@ type PendingInvoiceRepository interface {
 	// request_payload to force a fresh build from current bill data while preserving the fiscal
 	// number, so a stale/broken payload is regenerated without leaving a gap in the sequence.
 	UpdateRequestPayload(ctx context.Context, id string, requestPayload json.RawMessage) error
+	// FindSubmittedPayloadByBillID returns the request payload of the bill's submitted row, or
+	// nil, nil when the bill was never submitted through the queue.
+	FindSubmittedPayloadByBillID(ctx context.Context, billID string) (json.RawMessage, error)
 	MarkSubmitted(ctx context.Context, id string) error
 	// MarkFailed increments attempts and records the error and the next eligible time.
 	MarkFailed(ctx context.Context, id string, errMsg string, nextAttemptAt time.Time) error

@@ -147,6 +147,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     cloudOnly: true,
   },
   {
+    href: "/invoice-notes",
+    title: "Notas crédito/débito",
+    group: "finanzas",
+    icon: "file-text",
+    permissions: [PERMISSIONS.INVOICE_NOTES_READ],
+    cloudOnly: true,
+  },
+  {
     href: "/support-documents",
     title: "Documentos Soporte",
     group: "finanzas",

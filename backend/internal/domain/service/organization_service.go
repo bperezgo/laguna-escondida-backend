@@ -123,6 +123,9 @@ func (s *OrganizationService) Create(ctx context.Context, req *dto.CreateOrganiz
 			OrganizationID:        org.ID,
 			InvoicePrefix:         req.EInvoicing.InvoicePrefix,
 			SupportDocumentPrefix: req.EInvoicing.SupportDocumentPrefix,
+			CreditNotePrefix:      req.EInvoicing.CreditNotePrefix,
+			DebitNotePrefix:       req.EInvoicing.DebitNotePrefix,
+			DebitNoteRangeKey:     req.EInvoicing.DebitNoteRangeKey,
 		}
 	}
 
@@ -298,6 +301,9 @@ func (s *OrganizationService) SetEInvoicing(ctx context.Context, id string, req 
 		OrganizationID:        id,
 		InvoicePrefix:         req.InvoicePrefix,
 		SupportDocumentPrefix: req.SupportDocumentPrefix,
+		CreditNotePrefix:      req.CreditNotePrefix,
+		DebitNotePrefix:       req.DebitNotePrefix,
+		DebitNoteRangeKey:     req.DebitNoteRangeKey,
 	}
 	if err := s.einvoicingRepo.Upsert(ctx, settings); err != nil {
 		return nil, fmt.Errorf("set e-invoicing: %w", err)
@@ -509,6 +515,16 @@ func validateEInvoicingPrefixes(req *dto.SetEInvoicingRequest) error {
 	// Both documents count in invoice_sequences by (organization, prefix); one prefix would share a counter.
 	if req.InvoicePrefix == req.SupportDocumentPrefix {
 		return invalidOrganizationField("support_document_prefix", "must differ from invoice_prefix")
+	}
+	// Notes are numbered by the provider, so these prefixes may be empty and need no counter.
+	if req.CreditNotePrefix != "" && !einvoicingPrefixRegex.MatchString(req.CreditNotePrefix) {
+		return invalidOrganizationField("credit_note_prefix", "must be 1-10 uppercase letters or digits")
+	}
+	if req.DebitNotePrefix != "" && !einvoicingPrefixRegex.MatchString(req.DebitNotePrefix) {
+		return invalidOrganizationField("debit_note_prefix", "must be 1-10 uppercase letters or digits")
+	}
+	if utf8.RuneCountInString(req.DebitNoteRangeKey) > 64 {
+		return invalidOrganizationField("debit_note_range_key", "must be at most 64 characters")
 	}
 	return nil
 }

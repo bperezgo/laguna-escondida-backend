@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { invoicesApi } from "@/lib/api/invoices";
 import type {
   CreateElectronicInvoiceRequest,
@@ -12,8 +13,9 @@ import InvoiceForm from "@/components/invoices/InvoiceForm";
 import { PermissionGate } from "@/components/permissions";
 import { PERMISSIONS } from "@/lib/permissions";
 import { Badge, Button, Input, Table } from "@/components/ui";
+import buttonStyles from "@/components/ui/Button.module.css";
 import type { BadgeTone } from "@/components/ui";
-import { NUMERIC_DATE_TIME, formatDateTime } from "@/lib/format";
+import { NUMERIC_DATE_TIME, formatDateTime, formatMoney } from "@/lib/format";
 
 const SUBMISSION_STATUS: Record<
   InvoiceSubmissionStatus,
@@ -438,6 +440,7 @@ export default function InvoicesPageClient() {
                   <th data-numeric>ICO</th>
                   <th data-numeric>Propina</th>
                   <th style={{ textAlign: "center" }}>Documento</th>
+                  <th>Notas</th>
                 </tr>
               </thead>
               <tbody>
@@ -561,6 +564,30 @@ export default function InvoicesPageClient() {
                           </svg>
                         </span>
                       )}
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                        {invoice.voided ? (
+                          <Badge tone="danger">Anulada</Badge>
+                        ) : Number(invoice.credited_amount) > 0 ? (
+                          <Badge tone="warning">
+                            Acreditado {formatMoney(Number(invoice.credited_amount))}
+                          </Badge>
+                        ) : null}
+                        {invoice.tascode && (
+                          <PermissionGate permission={PERMISSIONS.INVOICE_NOTES_READ}>
+                            <Link
+                              href={`/invoice-notes?bill_id=${invoice.id}`}
+                              className={`${buttonStyles.btn} ${buttonStyles.secondary} ${buttonStyles.sm}`}
+                              style={{ textDecoration: "none" }}
+                              title="Ver y emitir notas crédito o débito de esta factura"
+                            >
+                              Notas
+                              <span aria-hidden="true">→</span>
+                            </Link>
+                          </PermissionGate>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   );

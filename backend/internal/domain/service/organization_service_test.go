@@ -358,6 +358,45 @@ func TestOrganizationService_SetEInvoicing_InvalidPrefixes(t *testing.T) {
 	}
 }
 
+func TestOrganizationService_SetEInvoicing_StoresNoteSettings(t *testing.T) {
+	svc, orgRepo, einvoicingRepo := createTestOrganizationService(t)
+	orgRepo.EXPECT().Get(mock.Anything, "org-1").Return(&dto.Organization{ID: "org-1"}, nil)
+	want := &dto.EInvoicingSettings{
+		OrganizationID: "org-1", InvoicePrefix: "RX", SupportDocumentPrefix: "DSX",
+		CreditNotePrefix: "NCR", DebitNotePrefix: "NDR", DebitNoteRangeKey: strings.Repeat("k", 64),
+	}
+	einvoicingRepo.EXPECT().Upsert(mock.Anything, want).Return(nil)
+
+	settings, err := svc.SetEInvoicing(context.Background(), "org-1", &dto.SetEInvoicingRequest{
+		InvoicePrefix: "RX", SupportDocumentPrefix: "DSX",
+		CreditNotePrefix: "NCR", DebitNotePrefix: "NDR", DebitNoteRangeKey: strings.Repeat("k", 64),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, want, settings)
+}
+
+func TestOrganizationService_SetEInvoicing_InvalidNoteSettings(t *testing.T) {
+	tests := []struct {
+		name  string
+		req   dto.SetEInvoicingRequest
+		field string
+	}{
+		{"lowercase credit note prefix", dto.SetEInvoicingRequest{InvoicePrefix: "RX", SupportDocumentPrefix: "DSX", CreditNotePrefix: "ncr"}, "credit_note_prefix"},
+		{"debit note prefix too long", dto.SetEInvoicingRequest{InvoicePrefix: "RX", SupportDocumentPrefix: "DSX", DebitNotePrefix: "ABCDEFGHIJK"}, "debit_note_prefix"},
+		{"range key too long", dto.SetEInvoicingRequest{InvoicePrefix: "RX", SupportDocumentPrefix: "DSX", DebitNoteRangeKey: strings.Repeat("k", 65)}, "debit_note_range_key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, _ := createTestOrganizationService(t)
+
+			_, err := svc.SetEInvoicing(context.Background(), "org-1", &tt.req)
+
+			assertValidationError(t, err, tt.field)
+		})
+	}
+}
+
 func TestOrganizationService_List_PassesThrough(t *testing.T) {
 	svc, orgRepo, _ := createTestOrganizationService(t)
 	orgs := []*dto.Organization{{ID: "a", Name: "A"}, {ID: "b", Name: "B", Status: "suspended"}}
