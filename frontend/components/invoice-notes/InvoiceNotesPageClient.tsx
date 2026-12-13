@@ -146,7 +146,8 @@ export default function InvoiceNotesPageClient({ billId }: { billId?: string }) 
               </>
             ) : (
               <>
-                Corrige una factura electrónica desde <Link href="/invoices">Facturas</Link>.
+                Para emitir una nota crédito, una nota débito o anular una factura, búscala en{" "}
+                <Link href="/invoices">Facturas</Link> y usa el enlace <strong>Notas</strong> de su fila.
               </>
             )}
           </p>
@@ -260,7 +261,14 @@ export default function InvoiceNotesPageClient({ billId }: { billId?: string }) 
         ) : notes.length === 0 ? (
           error ? null : (
           <div style={{ ...cardStyle, textAlign: "center", color: "var(--color-text-secondary)" }}>
-            {billId ? "Esta factura todavía no tiene notas." : "Todavía no hay notas."}
+            {billId ? (
+              "Esta factura todavía no tiene notas."
+            ) : (
+              <>
+                Todavía no hay notas. Para emitir la primera, abre la factura desde{" "}
+                <Link href="/invoices">Facturas</Link> y usa <strong>Notas</strong>.
+              </>
+            )}
           </div>
           )
         ) : (

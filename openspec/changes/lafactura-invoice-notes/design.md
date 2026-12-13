@@ -314,7 +314,17 @@ Deviations from the design:
 - **D2, delivery-fee line.** The stored payload's `Bill.Products` already ends with the delivery-fee line (the submission service appends it before it stores the payload), so appending another one would duplicate it. The lines are read as stored.
 - **Migration number.** `000103` was taken on `main` by `contacts_optional_phone`; the migration is `000104`.
 
-**Validation results (outside the repo, not done here):** all four items in "Needs validation" above still need a habilitación account: `intID` deduplication for notes, active `creditNote` and `debitNote` ranges, whether the credit note needs `rangeKey`, and whether `verifyStatus` on a note `tascode` returns `process`, `PDF` and `ATTACHED`. The code relies on the last one for the status job and on the first for retries after a lost response.
+Scope added during local testing (2026-12-12):
+- **Cloud bills lost their line quantities.** `BillRepository.Create`, used by the cloud's `pay-order` and manual `POST /api/invoices`, saved every `bill_products` row with the default quantity 1. The submission job rebuilds the invoice from those rows, so any line with more than one unit made LaFactura refuse the invoice (`payAmount no es el esperado`), retried forever. Bills synced from the edge were not affected. This blocked the notes test ("1 of 2 units") and is fixed here: the rows take the quantities from the bill's lines (`TestBillRepository_Create_KeepsLineQuantities`).
+- **Manual invoice form** showed tax rates as raw fractions ("ICO: 0.08%"); it now shows percentages.
+- **Notes page** explains that notes are issued from an invoice's **Notas** link in Facturas.
+
+**Validation results.** Checked against the sandbox (`play.tas-la.com`) on 2026-12-12:
+- **Ranges:** `getRanges` (`POST /facturacion.v30/general/`, `{"getRanges":{"mode":"active","type":"creditNote"|"debitNote"}}`) lists one active range per type, each with a `prefix` and a `rangeKey`.
+- **Credit note and `rangeKey`:** a credit note needs a `prefix` or a `rangeKey`. Without `prefix`, LaFactura answers `1130 el parametro: 'creditNote/rangeKey' no fue encontrado`. With `prefix` alone, it gets past numbering (the next error is `1141`, an unknown `tascode`). Sending `prefix` is enough, so `credit_note_prefix` stays required.
+- **Invoice not approved:** LaFactura itself refuses a note whose `tascode` is unknown or not approved by the DIAN (`1141`).
+
+Still open: `intID` deduplication for notes, and whether `verifyStatus` on a note `tascode` returns `process`, `PDF` and `ATTACHED`. The code relies on the second for the status job and on the first for retries after a lost response.
 
 ## Risks / Trade-offs
 
