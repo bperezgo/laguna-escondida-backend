@@ -151,8 +151,8 @@ The system SHALL notify these events, all in the cloud:
 | `reservation.confirmed` | a reservation becomes `confirmed`, at creation or by a transition | `sources`, `confirmed_by`, `min_party_size` |
 
 - `order_types` takes values from `dine_in`, `takeaway` and `delivery`.
-- `sources` takes values from the reservation sources.
-- `confirmed_by` takes `staff` or `auto`. A WhatsApp reservation stored
+- `sources` takes values from the reservation sources (`agent`, `phone`, `walk_in`, `staff`). A rule saved with `whatsapp` before this change SHALL match as `agent`, whatever the channel. No condition SHALL depend on the channel.
+- `confirmed_by` takes `staff` or `auto`. An agent reservation stored
   `confirmed` at creation is `auto`; any other confirmation is `staff`.
 - `min_party_size` is a positive integer.
 
@@ -168,7 +168,7 @@ from the edge box SHALL NOT produce events.
 
 #### Scenario: An auto-confirmed reservation
 
-- **WHEN** a WhatsApp reservation is stored `confirmed` by the auto-confirm policy and a rule is `reservation.confirmed` with `confirmed_by: ["auto"]`
+- **WHEN** an agent reservation is stored `confirmed` by the auto-confirm policy and a rule is `reservation.confirmed` with `confirmed_by: ["auto"]`
 - **THEN** one notification is recorded for that rule's channel
 
 #### Scenario: A large party waiting for staff
@@ -180,6 +180,21 @@ from the edge box SHALL NOT produce events.
 
 - **WHEN** a dine-in order is created in the cloud and a rule is `order.created` with no conditions
 - **THEN** one notification is recorded
+
+#### Scenario: An Instagram reservation against an agent rule
+
+- **WHEN** the agent creates a `requested` reservation from `instagram` and a rule is `reservation.requested` with `sources: ["agent"]`
+- **THEN** one notification is recorded
+
+#### Scenario: A rule saved before this change
+
+- **WHEN** a rule saved with `sources: ["whatsapp"]` exists and the agent creates a `requested` reservation from `messenger`
+- **THEN** one notification is recorded, and the rule reads back with `sources: ["agent"]`
+
+#### Scenario: A rule with an unknown source
+
+- **WHEN** an admin saves a `reservation.requested` rule with `sources: ["instagram"]`
+- **THEN** the request fails with a validation error and nothing is saved
 
 ### Requirement: A notification is recorded once per rule and event
 
@@ -255,9 +270,9 @@ with the rule's `title_prefix`, if any, followed by the event's title. Its
 fields SHALL be:
 
 - Orders: a short order reference (the last 6 characters of its id), order type, total in the organization's currency,
-  customer name and phone when known, delivery zone for deliveries, and the
+  customer name and phone when known ("Sin teléfono" for a takeaway or delivery order without one), "Agente · <canal>" for an agent order, delivery zone for deliveries, and the
   time.
-- Reservations: guest name, party size, date and time, and source. A
+- Reservations: guest name, party size, date and time, and source, an agent reservation's source reading "Agente · <canal>". A
   `requested` reservation also shows its pending reason.
 
 Text SHALL be in Spanish, and times SHALL be in the organization's
@@ -271,8 +286,13 @@ unchanged, so a Discord role mention pings that role.
 
 #### Scenario: A reservation over the party limit
 
-- **WHEN** a WhatsApp reservation for 10 is stored `requested` with pending reason `party_size`
-- **THEN** the message shows the guest, 10 people, the date and time, WhatsApp as the source, and the reason
+- **WHEN** an agent reservation from WhatsApp for 10 is stored `requested` with pending reason `party_size`
+- **THEN** the message shows the guest, 10 people, the date and time, "Agente · WhatsApp" as the source, and the reason
+
+#### Scenario: A paid agent order without a phone
+
+- **WHEN** an agent takeaway order from Instagram with no phone is paid and a rule matches
+- **THEN** the message shows "Sin teléfono" and "Agente · Instagram"
 
 ### Requirement: Ajustes is a hub of settings sections
 
@@ -318,7 +338,7 @@ expiry and its enabled state, all with Spanish labels:
   `reservation.requested` "Reserva por confirmar", `reservation.confirmed`
   "Reserva confirmada"
 - `order_types`: "En mesa", "Para llevar", "Domicilio"
-- `sources`: "WhatsApp", "Teléfono", "Sin reserva", "Personal"
+- `sources`: "Agente", "Teléfono", "Sin reserva", "Personal"
 - `confirmed_by`: "Por el personal", "Automáticamente"
 - `min_party_size`: "Mínimo de personas"
 
@@ -328,8 +348,8 @@ notifications are not enabled on this server and SHALL offer no form.
 
 #### Scenario: A channel with two rules
 
-- **WHEN** an admin opens the page with a "Domicilios" channel that has an `order.paid` rule for `delivery` and a `reservation.requested` rule for `whatsapp` with `min_party_size` 6
-- **THEN** "Domicilios" shows `••••1234` and, under it, "Pedido pagado · Domicilio" and "Reserva por confirmar · WhatsApp · Mínimo de personas: 6"
+- **WHEN** an admin opens the page with a "Domicilios" channel that has an `order.paid` rule for `delivery` and a `reservation.requested` rule for `agent` with `min_party_size` 6
+- **THEN** "Domicilios" shows `••••1234` and, under it, "Pedido pagado · Domicilio" and "Reserva por confirmar · Agente · Mínimo de personas: 6"
 
 #### Scenario: No channels yet
 

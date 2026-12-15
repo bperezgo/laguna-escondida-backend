@@ -41,14 +41,14 @@ The system SHALL provide an `agent` role whose only permissions are reading prod
 
 ### Requirement: The MCP server can run a customer-only toolset
 
-The MCP server SHALL choose its toolset from configuration at startup. With the customer toolset selected it SHALL register only the customer tools (`list_menu`, `get_side_dish_options`, `get_ordering_availability`, `check_delivery_location`, `create_delivery_order`, `update_my_order`, `cancel_my_order`, `get_my_orders`, `create_my_reservation`, `get_my_reservations`, `cancel_my_reservation`) and no other tool. With no toolset configured, or the full toolset selected, it SHALL register today's tools plus the delivery-zone management tools and the staff reservation tools, and SHALL NOT register `list_feedback`. An unknown toolset value SHALL stop startup with an error.
+The MCP server SHALL choose its toolset from configuration at startup. With the customer toolset selected it SHALL register only the twelve customer tools listed in the scenario below, and no other tool. With no toolset configured, or the full toolset selected, it SHALL register today's tools plus the delivery-zone management tools and the staff reservation tools, and SHALL NOT register `list_feedback`. An unknown toolset value SHALL stop startup with an error.
 
 The customer toolset SHALL only be served over the authenticated HTTP transport. Startup with the customer toolset on the local stdio transport SHALL fail with an error.
 
 #### Scenario: Customer toolset tool list
 
 - **WHEN** a client lists tools on a server started with the customer toolset
-- **THEN** exactly the eleven customer tools are listed
+- **THEN** exactly these twelve tools are listed: `list_menu`, `get_side_dish_options`, `get_product_photos`, `get_ordering_availability`, `check_delivery_location`, `create_delivery_order`, `update_my_order`, `cancel_my_order`, `get_my_orders`, `create_my_reservation`, `get_my_reservations`, `cancel_my_reservation`
 
 #### Scenario: A staff tool on the customer server
 
@@ -65,16 +65,21 @@ The customer toolset SHALL only be served over the authenticated HTTP transport.
 - **WHEN** a client calls `record_my_feedback` on a server started with the customer toolset
 - **THEN** the call fails as an unknown tool and nothing is sent to the backend
 
-### Requirement: Customer tools act only for the phone and location the channel supplied
+#### Scenario: Photo upload is a staff tool
 
-Every customer tool that touches orders SHALL take the customer's phone only from the `X-Customer-Phone` header of the incoming MCP request, set by the agent runtime from the messaging channel's verified sender. `check_delivery_location` and `create_delivery_order` SHALL take the delivery location only from the `X-Customer-Location` header (`<latitude>,<longitude>` in decimal degrees), set by the runtime from the location the customer shared in the channel. No customer tool SHALL accept a phone or coordinates as a tool argument.
+- **WHEN** a client calls `upload_product_photo` on a server started with the customer toolset
+- **THEN** the call fails as an unknown tool and nothing is sent to the backend
+
+### Requirement: Customer tools act only for the identity and location the channel supplied
+
+Every customer tool that touches orders SHALL take the customer only as "Customer tools identify the customer by phone or channel user id" defines. `check_delivery_location` and `create_delivery_order` SHALL take the delivery location only from the `X-Customer-Location` header (`<latitude>,<longitude>` in decimal degrees), set by the runtime from the location the customer shared in the channel. No customer tool SHALL accept a phone, a user id or coordinates as a tool argument.
 
 A call that needs a header and finds it missing, empty or invalid SHALL fail with a tool error saying which, and SHALL NOT reach the backend.
 
 #### Scenario: Phone header missing
 
-- **WHEN** `get_my_orders` is called without `X-Customer-Phone`
-- **THEN** the tool returns an error saying the customer phone is missing and no backend request is made
+- **WHEN** `get_my_orders` is called with neither `X-Customer-Phone` nor `X-Customer-User-Id`
+- **THEN** the tool returns an error saying the customer identity is missing and no backend request is made
 
 #### Scenario: The conversation names another number
 
@@ -88,18 +93,33 @@ A call that needs a header and finds it missing, empty or invalid SHALL fail wit
 
 ### Requirement: Customer tools act only on the caller's orders
 
-`update_my_order` and `cancel_my_order` take an order id. The server SHALL act on it only if it is among the active orders of the header phone. Any other id, including one belonging to another customer or one already paid or voided, SHALL fail with the same "order not found" tool error, without revealing whether such an order exists, and SHALL NOT change anything.
+`update_my_order` and `cancel_my_order` take an order id. The server SHALL act on it only if it is among the active orders of the caller's identity from the headers: their phone when `X-Customer-Phone` is present, otherwise their channel and user id together. Any other id, including one belonging to another customer or one already paid or voided, SHALL fail with the same "order not found" tool error, without revealing whether such an order exists, and SHALL NOT change anything. An empty identity SHALL never match, and SHALL never be read as "every order".
 
 #### Scenario: Another customer's order id
 
 - **WHEN** `cancel_my_order` is called with the id of an active order stored with a different phone
 - **THEN** the tool returns "order not found" and that order is unchanged
 
+#### Scenario: Another user id's order
+
+- **WHEN** `cancel_my_order` is called with `whatsapp` user id `CO.1708865504238704` and the id of an active order of `CO.1869986527527817`
+- **THEN** the tool returns "order not found" and that order is unchanged
+
+#### Scenario: A staff order with a phone
+
+- **WHEN** `update_my_order` is called with `whatsapp` user id `CO.1708865504238704` and no phone, and the id of an active staff takeaway order
+- **THEN** the tool returns "order not found" and that order is unchanged
+
+#### Scenario: Cancelling one's own order by user id
+
+- **WHEN** `cancel_my_order` is called with `whatsapp` user id `CO.1708865504238704` and the id of that guest's unpaid order created without a phone
+- **THEN** the order is voided
+
 ### Requirement: The agent can list what is for sale
 
-`list_menu` SHALL return the products a customer can order: sellable, composite, and products that are both sellable and ingredients. It SHALL NOT return ingredient-only products. Each entry SHALL include the product id, name, category, description, total price with taxes, and whether it has side-dish options. A plate SHALL be reported as having side-dish options when it has option slots.
+`list_menu` SHALL return the products a customer can order: sellable, composite, and products that are both sellable and ingredients, and only those with `available_to_agent: true`. It SHALL NOT return ingredient-only products or products not available to the agent. Each entry SHALL include the product id, name, category, description, total price with taxes, whether it has side-dish options, and whether it has a photo (`has_photo`). A plate SHALL be reported as having side-dish options when it has option slots. `list_menu` SHALL build the menu from a single product-list request to the backend, with no per-product option lookups.
 
-`get_side_dish_options` SHALL return, for one product id, its option slots in order, each with its name and its choices (choice id, name, and which one is the default), and no quantities. A product without slots SHALL return an empty list.
+`get_side_dish_options` SHALL return, for one product id, its option slots in order, each with its name and its choices (choice id, name, and which one is the default), and no quantities. A product without slots SHALL return an empty list. A product not available to the agent SHALL fail as not found.
 
 The tool's description SHALL tell the agent that a plate is served with each slot's default unless the customer asks for a change, and that only the listed choices can be ordered; anything else can only be passed on as a note for staff to confirm.
 
@@ -107,6 +127,21 @@ The tool's description SHALL tell the agent that a plate is served with each slo
 
 - **WHEN** `list_menu` is called while the catalog contains a dish and a raw ingredient
 - **THEN** the dish is listed and the ingredient is not
+
+#### Scenario: Products not sold by the agent are hidden
+
+- **WHEN** `list_menu` is called while the catalog contains a bandeja with `available_to_agent: true` and a limonada by the glass with `available_to_agent: false`
+- **THEN** the bandeja is listed and the limonada is not
+
+#### Scenario: One backend call builds the menu
+
+- **WHEN** `list_menu` is called while the catalog contains two composite plates, one with option slots
+- **THEN** the MCP server makes exactly one request to the backend, and the plate with slots is reported with side-dish options and the other without
+
+#### Scenario: The menu says which products have a photo
+
+- **WHEN** `list_menu` is called while the catalog contains a bandeja with a photo and a soda without one
+- **THEN** the bandeja has `has_photo: true`, the soda has `has_photo: false`, and no entry contains a photo URL
 
 #### Scenario: The tilapia's options
 
@@ -136,7 +171,7 @@ The tool's description SHALL tell the agent to tell the customer the delivery fe
 
 ### Requirement: The agent creates takeaway and delivery orders for the calling customer
 
-`create_delivery_order` SHALL take the order type (`takeaway` or `delivery`), the lines (product id, quantity, optional notes, and optional choice ids for a plate with option slots), an optional customer name, an optional `payment_terms_accepted` flag, and, for `delivery`, the address reference for the rider. It SHALL create the order with the header phone and, for `delivery`, the header location. It SHALL generate all order and line identifiers itself. `dine_in` SHALL be rejected before reaching the backend. `update_my_order` SHALL take its lines in the same shape. It SHALL NOT take a delivery fee as an argument.
+`create_delivery_order` SHALL take the order type (`takeaway` or `delivery`), the lines (product id, quantity, optional notes, and optional choice ids for a plate with option slots), an optional customer name, an optional `payment_terms_accepted` flag, and, for `delivery`, the address reference for the rider. It SHALL create the order with the caller's identity from the headers (the phone when present, the channel and user id when present, or both) and, for `delivery`, the header location. It SHALL generate all order and line identifiers itself. `dine_in` SHALL be rejected before reaching the backend. `update_my_order` SHALL take its lines in the same shape. It SHALL NOT take a delivery fee as an argument.
 
 `payment_terms_accepted` SHALL mean the customer confirmed a summary that showed the payment terms `get_ordering_availability` reported. The order SHALL get a QR only when it is true (see `payment-links`); without it the order SHALL still be created.
 
@@ -146,6 +181,16 @@ The tool SHALL return the created order's id, type, total, zone and delivery fee
 
 - **WHEN** `create_delivery_order` is called with header phone `573005551234`, a header location inside zone "Centro", type `delivery`, an address and two lines
 - **THEN** an unpaid `delivery` order stored with phone `+573005551234`, that location and zone "Centro" exists, and the tool returns it as `awaiting_payment` with `payment_strategy: wompi` and an `https://checkout.wompi.co/l/…` `payment_url`
+
+#### Scenario: A takeaway for a guest WhatsApp hides the number of
+
+- **WHEN** `create_delivery_order` is called with no `X-Customer-Phone`, `X-Customer-Channel` `whatsapp`, `X-Customer-User-Id` `CO.1708865504238704`, type `takeaway` and one line
+- **THEN** an unpaid `takeaway` order with no phone exists, linked to the contact holding that user id, and the tool returns it as `awaiting_payment`
+
+#### Scenario: A delivery from Instagram
+
+- **WHEN** `create_delivery_order` is called with `X-Customer-Channel` `instagram`, `X-Customer-User-Id` `17841400000000000`, a header location inside zone "Centro", type `delivery` and an address
+- **THEN** an unpaid `delivery` order with no phone and `origin.channel` `instagram` exists, and the tool returns it
 
 #### Scenario: An order with a QR
 
@@ -248,12 +293,17 @@ The tool SHALL return the created order's id, type, total, zone and delivery fee
 
 ### Requirement: The agent can report the calling customer's order progress
 
-`get_my_orders` SHALL return, newest first, the orders stored with the header phone that are unpaid and active, paid during the current business day, or expired unpaid during the current business day, and nothing about any other order. For each order it SHALL return the id, type, creation time, total (including any delivery fee), the delivery fee for a delivery order, payment state (`awaiting_payment`, `paid` or `expired`), its `payment_strategy`, and each line's product name, quantity and kitchen state (`created`, `in_progress`, `completed`, `cancelled`). For an order that is `awaiting_payment` it SHALL also return `payment_expires_at` and how to pay it: under `wompi`, the `payment_url` of its active link and the `payment_qr_url` of its active QR, each when it has one; under `manual`, its `payment_instructions` and `payment_under_review`. Orders voided for any other reason SHALL NOT be returned. When there is no such order it SHALL return an empty list, not an error.
+`get_my_orders` SHALL return, newest first, the orders of the caller's identity from the headers (their phone when `X-Customer-Phone` is present, otherwise their channel and user id together) that are unpaid and active, paid during the current business day, or expired unpaid during the current business day, and nothing about any other order. For each order it SHALL return the id, type, creation time, total (including any delivery fee), the delivery fee for a delivery order, payment state (`awaiting_payment`, `paid` or `expired`), its `payment_strategy`, and each line's product name, quantity and kitchen state (`created`, `in_progress`, `completed`, `cancelled`). For an order that is `awaiting_payment` it SHALL also return `payment_expires_at` and how to pay it: under `wompi`, the `payment_url` of its active link and the `payment_qr_url` of its active QR, each when it has one; under `manual`, its `payment_instructions` and `payment_under_review`. Orders voided for any other reason SHALL NOT be returned. When there is no such order it SHALL return an empty list, not an error.
 
 #### Scenario: Two customers with orders
 
 - **WHEN** customers A and B each have an order and `get_my_orders` is called with A's phone in the header
 - **THEN** only A's order is returned
+
+#### Scenario: Two user ids with orders
+
+- **WHEN** `whatsapp` user ids `CO.1708865504238704` and `CO.1869986527527817` each have an order with no phone, and `get_my_orders` is called with only the first user id
+- **THEN** only the first guest's order is returned
 
 #### Scenario: Paid and being prepared
 
@@ -278,6 +328,11 @@ The tool SHALL return the created order's id, type, total, zone and delivery fee
 #### Scenario: No orders
 
 - **WHEN** `get_my_orders` is called for a phone with no order today
+- **THEN** the tool returns an empty list
+
+#### Scenario: No orders for a user id
+
+- **WHEN** `get_my_orders` is called for a user id with no contact, while other guests have orders today
 - **THEN** the tool returns an empty list
 
 #### Scenario: A delivery's fee
@@ -361,12 +416,12 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 ### Requirement: The agent takes a reservation for the calling customer
 
-`create_my_reservation` SHALL take a `name`, a `party_size`, a `starts_at` (date and time with offset) and optional `notes`, and SHALL create a reservation with `source` `whatsapp`, the caller's identity from the headers (see "Reservation tools identify the customer by phone or channel user id") and the origin from the headers, stored `confirmed` or `requested` as the organization's auto-confirm policy decides. It SHALL require `X-Channel-Id`; without it the tool SHALL fail with an error saying the channel is missing, and SHALL NOT reach the backend. Until reservations record the channel apart from their source, it SHALL book only for a phone or a `whatsapp` user id; a user id of another channel SHALL fail with a tool error and SHALL store nothing. The tool SHALL return the reservation's id, name, party size, time and status, and, when the status is `requested`, its `pending_reason`. Its description SHALL tell the agent that a `confirmed` reservation is confirmed and that staff will confirm a `requested` one. Validation failures SHALL be returned as tool errors naming the field.
+`create_my_reservation` SHALL take a `name`, a `party_size`, a `starts_at` (date and time with offset) and optional `notes`, and SHALL create a reservation with `source` `agent`, the caller's identity from the headers (see "Customer tools identify the customer by phone or channel user id"), the origin from the headers and the channel the guest wrote on, stored `confirmed` or `requested` as the organization's auto-confirm policy decides. It SHALL require `X-Channel-Id`; without it the tool SHALL fail with an error saying the channel is missing, and SHALL NOT reach the backend. It SHALL book for a phone or for a user id of any supported channel. The tool SHALL return the reservation's id, name, party size, time and status, and, when the status is `requested`, its `pending_reason`. Its description SHALL tell the agent that a `confirmed` reservation is confirmed and that staff will confirm a `requested` one. Validation failures SHALL be returned as tool errors naming the field.
 
 #### Scenario: Booking for six at eight
 
 - **WHEN** `create_my_reservation` is called with header phone `573005551234`, channel `ch_1`, name "Ana", party size 6 and tomorrow at 20:00, and the organization's policy is off
-- **THEN** a `requested` reservation for `+573005551234` with that channel exists, and the tool returns it with `pending_reason` `disabled`
+- **THEN** a `requested` reservation with `source` `agent` and channel `whatsapp` for `+573005551234` with that channel id exists, and the tool returns it with `pending_reason` `disabled`
 
 #### Scenario: A table the policy confirms
 
@@ -385,8 +440,8 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 #### Scenario: A booking from Instagram before the channel is supported
 
-- **WHEN** `create_my_reservation` is called with `X-Customer-Channel` `instagram` and `X-Customer-User-Id` `17841400000000000`
-- **THEN** the tool returns an error and no reservation is created
+- **WHEN** `create_my_reservation` is called with `X-Customer-Channel` `instagram`, `X-Customer-User-Id` `17841400000000000`, channel `ch_9`, name "Ana", 2 people tomorrow at 20:00
+- **THEN** a reservation with `source` `agent` and channel `instagram` exists whose contact holds that user id, and the tool returns it
 
 ### Requirement: The agent can list and cancel only the caller's reservations
 
@@ -434,7 +489,7 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 ### Requirement: Customer tools pass on the origin the runtime supplied
 
-`create_my_reservation` and `create_delivery_order` SHALL read `X-Channel-Id`, `X-Conversation-Id`, `X-Contact-Id`, `X-Attribution-Source`, `X-Attribution-Ad-Id`, `X-Attribution-Clicked-At`, `X-Attribution-Campaign-Id` and `X-Attribution-Campaign-Name` from the incoming MCP request and SHALL send them as the created item's origin, `X-Contact-Id` as `marketing_contact_id`. No customer tool SHALL accept any of these as a tool argument, and no tool response SHALL include them. On `create_delivery_order` every one of these headers SHALL be optional. An `X-Contact-Id` that is not a UUID SHALL be dropped and the item created without it.
+`create_my_reservation` and `create_delivery_order` SHALL read `X-Channel-Id`, `X-Conversation-Id`, `X-Contact-Id`, `X-Attribution-Source`, `X-Attribution-Ad-Id`, `X-Attribution-Clicked-At`, `X-Attribution-Campaign-Id` and `X-Attribution-Campaign-Name` from the incoming MCP request and SHALL send them as the created item's origin, `X-Contact-Id` as `marketing_contact_id`, together with the channel the guest wrote on (see "Customer tools identify the customer by phone or channel user id"). No customer tool SHALL accept any of these as a tool argument, and no tool response SHALL include them. On `create_delivery_order` every one of these headers SHALL be optional. An `X-Contact-Id` that is not a UUID SHALL be dropped and the item created without it.
 
 #### Scenario: An order from an ad
 
@@ -443,8 +498,8 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 
 #### Scenario: An order before marketing-app sends the headers
 
-- **WHEN** `create_delivery_order` is called with none of these headers
-- **THEN** the order is created as today, with no origin
+- **WHEN** `create_delivery_order` is called with a phone and none of these headers
+- **THEN** the order is created with no channel id, conversation id, contact id or attribution, and channel `whatsapp`
 
 #### Scenario: A reservation with the contact id
 
@@ -461,14 +516,24 @@ The tool's description SHALL tell the agent to call it before taking an order, t
 - **WHEN** a client lists the customer tools and reads their input schemas
 - **THEN** no tool has a `marketing_contact_id` or `contact_id` property, so the agent cannot set it
 
-### Requirement: Reservation tools identify the customer by phone or channel user id
+#### Scenario: The channel in the origin
 
-The reservation tools SHALL take the customer only from headers set by the agent runtime, never from a tool argument: `X-Customer-Phone` (a valid international number), and `X-Customer-Channel` (`whatsapp`, `instagram`, `messenger`, `tiktok` or `web`) with `X-Customer-User-Id` (that channel's user id). A user id SHALL be matched only together with its channel. A present but invalid header SHALL fail the call, and so SHALL a user id without its channel. `X-Customer-Phone` SHALL be accepted only without `X-Customer-Channel` or with `whatsapp`, the only channel that verifies the number; with another channel the call SHALL fail. A call with neither a phone nor a user id SHALL fail with a tool error saying the customer identity is missing. Every one of these failures SHALL happen before any backend request.
+- **WHEN** `create_delivery_order` is called with `X-Customer-Channel` `messenger` and a Messenger user id
+- **THEN** the order's origin has channel `messenger`, and the tool's response does not mention it
+
+### Requirement: Customer tools identify the customer by phone or channel user id
+
+The order and reservation tools SHALL take the customer only from headers set by the agent runtime, never from a tool argument: `X-Customer-Phone` (a valid international number), and `X-Customer-Channel` (`whatsapp`, `instagram`, `messenger`, `tiktok` or `web`) with `X-Customer-User-Id` (that channel's user id). A user id SHALL be matched only together with its channel. A present but invalid header SHALL fail the call, and so SHALL a user id without its channel. `X-Customer-Phone` SHALL be accepted only with `X-Customer-Channel` `whatsapp`, the only channel that verifies the number; with another channel, or with no channel, the call SHALL fail. A call with neither a phone nor a user id SHALL fail with a tool error saying the customer identity is missing. Every one of these failures SHALL happen before any backend request.
 
 #### Scenario: Neither header
 
 - **WHEN** `get_my_reservations` is called with neither `X-Customer-Phone` nor `X-Customer-User-Id`
 - **THEN** the tool returns an error saying the customer identity is missing and no backend request is made
+
+#### Scenario: Neither header on an order tool
+
+- **WHEN** `get_my_orders` is called with neither `X-Customer-Phone` nor `X-Customer-User-Id`
+- **THEN** the tool returns an error saying the customer identity is missing, no backend request is made, and no order is listed
 
 #### Scenario: A malformed user id header
 
@@ -480,12 +545,116 @@ The reservation tools SHALL take the customer only from headers set by the agent
 - **WHEN** `get_my_reservations` is called with `X-Customer-User-Id` `CO.1708865504238704` and no `X-Customer-Channel`
 - **THEN** the tool returns an error saying the user id needs its channel and no backend request is made
 
+#### Scenario: A phone without its channel
+
+- **WHEN** `create_delivery_order` is called with `X-Customer-Phone` `573005551234` and no `X-Customer-Channel`
+- **THEN** the tool returns an error saying the phone needs its channel, no backend request is made, and no order is created
+
 #### Scenario: A phone typed into a web chat
 
 - **WHEN** `cancel_my_reservation` is called with `X-Customer-Channel` `web`, a session user id, and `X-Customer-Phone` `573005551234`
 - **THEN** the tool returns an error saying the phone is only accepted from WhatsApp, no backend request is made, and the reservations of `+573005551234` are unchanged
 
+#### Scenario: A phone typed into Instagram for an order
+
+- **WHEN** `create_delivery_order` is called with `X-Customer-Channel` `instagram`, a user id, and `X-Customer-Phone` `573005551234`
+- **THEN** the tool returns an error saying the phone is only accepted from WhatsApp and no order is created
+
 #### Scenario: The conversation names another user id
 
 - **WHEN** the request headers carry `whatsapp` and `CO.1708865504238704` and the model was told to look up `CO.1869986527527817`
 - **THEN** the tool can only return reservations for `CO.1708865504238704`, because no tool argument can carry another identity
+
+### Requirement: The agent role reads only products available to it
+
+When the caller acts only as the agent, the backend SHALL return only products with `available_to_agent: true` from `GET /api/products`, and SHALL answer `404` (`Product not found`) for `GET /api/products/:id` and `GET /api/products/:id/option-slots` on a hidden product, exactly as for a product that does not exist. Any other caller, including one with the agent role plus another role, SHALL see every product.
+
+#### Scenario: The agent's product list omits hidden products
+
+- **WHEN** an agent-only caller lists products in an organization with one available and one hidden product
+- **THEN** the response contains only the available product
+
+#### Scenario: A hidden product reads as not found for the agent
+
+- **WHEN** an agent-only caller requests `GET /api/products/:id` or `GET /api/products/:id/option-slots` for a hidden product
+- **THEN** the backend answers `404` with `Product not found`
+
+#### Scenario: Staff still see hidden products
+
+- **WHEN** a manager lists products in an organization with one available and one hidden product
+- **THEN** the response contains both, each with its `available_to_agent` value
+
+#### Scenario: Another organization's product
+
+- **WHEN** an agent-only caller requests `GET /api/products/:id` for a product of another organization
+- **THEN** the backend answers `404` with `Product not found`
+
+### Requirement: The product list says which products have option slots
+
+Every product list response SHALL include `has_option_slots` for each product: `true` when the product has at least one live option slot, otherwise `false`.
+
+#### Scenario: The list says which products have option slots
+
+- **WHEN** a manager lists products and one composite has two live option slots and another has none
+- **THEN** the first reads with `has_option_slots: true` and the second with `has_option_slots: false`
+
+### Requirement: Agent orders cannot include products hidden from the agent
+
+When the caller acts only as the agent, creating an order (`POST /api/orders`) or replacing an order's lines (`PUT /api/orders/:id`) with any line whose product has `available_to_agent: false` SHALL be refused with `422` and code `PRODUCT_NOT_AVAILABLE_TO_AGENT`, and SHALL change nothing. This holds even for an order created before the product was hidden. Staff orders SHALL NOT be affected.
+
+#### Scenario: The agent orders a hidden product
+
+- **WHEN** an agent-only caller creates a takeaway order with a line for a hidden product
+- **THEN** the backend answers `422` with code `PRODUCT_NOT_AVAILABLE_TO_AGENT` and no order exists
+
+#### Scenario: The agent changes an order to include a hidden product
+
+- **WHEN** an agent-only caller replaces the lines of its own unpaid order with a line for a hidden product
+- **THEN** the backend answers `422` with code `PRODUCT_NOT_AVAILABLE_TO_AGENT` and the order keeps its previous lines
+
+#### Scenario: Staff can still order a hidden product
+
+- **WHEN** a manager creates a dine-in order with a line for a hidden product
+- **THEN** the order is created
+
+### Requirement: The customer tools explain a hidden-product refusal
+
+`create_delivery_order` and `update_my_order` SHALL turn a `PRODUCT_NOT_AVAILABLE_TO_AGENT` refusal into a tool error saying that a product in the order is not offered for takeaway or delivery, that no order was created or changed, and to call `list_menu` and offer something from it.
+
+#### Scenario: The tool explains the refusal
+
+- **WHEN** `create_delivery_order` is called with a product id the backend refuses with `PRODUCT_NOT_AVAILABLE_TO_AGENT`
+- **THEN** the tool fails with a message saying a product is not offered for takeaway or delivery and to use `list_menu`, and not with "outside delivery zone"
+
+### Requirement: The agent can get a product's photo to send
+
+`get_product_photos` SHALL return, for one product id, `{"photos": [...]}` with one entry per photo, each holding an https `url` to the product's `display` copy and its `expires_at`. The URL SHALL be signed and valid for 15 minutes. A product without a photo SHALL return an empty list. A product not available to the agent, missing, or of another organization SHALL fail as not found.
+
+#### Scenario: The customer asks to see the bandeja
+
+- **WHEN** `get_product_photos` is called for a bandeja with a photo
+- **THEN** the tool returns one photo whose `url` is https, points to the `display` copy, and expires 15 minutes after the call
+
+#### Scenario: A product without a photo
+
+- **WHEN** `get_product_photos` is called for a soda with no photo
+- **THEN** the tool returns `{"photos": []}`
+
+#### Scenario: A product hidden from the agent
+
+- **WHEN** `get_product_photos` is called for a product with `available_to_agent: false` that has a photo
+- **THEN** the call fails as not found and no URL is returned
+
+#### Scenario: Another organization's product
+
+- **WHEN** the customer MCP server acting with organization A's key calls `get_product_photos` for a product of organization B
+- **THEN** the call fails as not found and no URL is returned
+
+### Requirement: The photo tool tells the agent the channel sends the image
+
+The description of `get_product_photos` SHALL tell the agent to call it only when the customer asks to see a product, that the channel sends the image to the customer by itself, and that the URL must not be written in the reply.
+
+#### Scenario: The tool's description
+
+- **WHEN** a client lists the tools of the customer toolset
+- **THEN** the description of `get_product_photos` says to call it when the customer asks to see a product, that the channel sends the image, and not to write the URL in the reply
