@@ -34,31 +34,26 @@ Signup SHALL be possible only with Google; there is no password signup. `POST /a
 - **WHEN** the ID token's audience is not the cloud's Google client id
 - **THEN** the response is `401` and nothing is created
 
-### Requirement: Signup creates the organization, its admin and its box user
+### Requirement: Signup creates the organization and its admin
 
-Creating an account from a signup SHALL store, together or not at all, the organization, the admin and the box user described below.
+Creating an account from a signup SHALL store, together or not at all, the organization and the admin described below. It SHALL NOT create any other user: the box's users are created by the admin.
 
 **The organization:**
 - `name` and `display_name` are the restaurant name.
 - Its `slug` is derived from the restaurant name: lowercased, accents removed, non-alphanumeric runs replaced by `-`, cut to 40 characters, and with `-2`, `-3`, … appended when already taken.
-- `status` is `pending` and `trial_ends_at` is unset. The trial starts only when it is started (see `organization-plans`).
+- `status` is `trial` and `trial_ends_at` is 14 days after creation.
 - `plan` is the chosen plan.
 - `timezone`, `country`, `locale` and `currency` are `America/Bogota`, `CO`, `es-CO` and `COP`.
 - Business info, receipt text, branding and e-invoicing prefixes are unset.
 
 **The admin:** the Google account's name and email, with the admin role and no password; they sign in with Google. Its username is its email.
 
-**The box user:** a user with the manager role and no email.
-- Its name is "Caja".
-- Its username is the part of the email before `@`, lowercased and keeping only letters, digits, `.`, `_` and `-`. When fewer than 3 characters remain, the username is `caja`.
-- Its password is random and is never returned at creation.
-
 #### Scenario: Organization created from a signup
 
 - **WHEN** "Restaurante Doña Rosa" signs up on plan `einvoicing` with `rosa.perez@example.com`
-- **THEN** the organization has slug `restaurante-dona-rosa`, status `pending`, plan `einvoicing` and no `trial_ends_at`
+- **THEN** the organization has slug `restaurante-dona-rosa`, status `trial`, plan `einvoicing` and `trial_ends_at` 14 days ahead
 - **AND** its admin has username `rosa.perez@example.com`
-- **AND** its box user is a manager with username `rosa.perez` and no email
+- **AND** the admin is the organization's only user
 
 #### Scenario: Slug taken
 
@@ -68,23 +63,8 @@ Creating an account from a signup SHALL store, together or not at all, the organ
 #### Scenario: Short email name
 
 - **WHEN** the email is `jo@example.com`
-- **THEN** the box user's username is `caja`
-
-### Requirement: An admin generates a new password for a user without an email
-
-`POST /api/admin/users/:id/generate-password` SHALL set a new random password of at least 12 characters for a user of the caller's organization who has no email, and SHALL return it in the response. That response is the only place the password ever appears. It SHALL require `users:update`, and SHALL answer `404` for a user of another organization and `400` for a user who has an email.
-
-#### Scenario: Admin prepares the box
-
-- **WHEN** the admin generates a password for the box user
-- **THEN** the response contains the new password
-- **AND** the box user signs in on the box with its username and that password once the box has pulled it
-- **AND** the previous password no longer works
-
-#### Scenario: Password is never shown again
-
-- **WHEN** the admin reads the box user afterwards
-- **THEN** the response carries no password
+- **THEN** the admin's username is `jo@example.com`
+- **AND** no user named `caja` or `jo` is created
 
 ### Requirement: Signup is rate-limited
 
