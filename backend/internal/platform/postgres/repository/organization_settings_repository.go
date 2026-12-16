@@ -20,6 +20,7 @@ import (
 type organizationSettingsRow struct {
 	Settings []byte `gorm:"column:settings"`
 	Timezone string `gorm:"column:timezone"`
+	Currency string `gorm:"column:currency"`
 }
 
 type OrganizationSettingsRepository struct {
@@ -45,7 +46,7 @@ func (r *OrganizationSettingsRepository) get(ctx context.Context, tx *gorm.DB, l
 	if db == nil {
 		db = postgres.GetTxOrDB(ctx, r.db)
 	}
-	query := db.Table("organizations").Select("settings, timezone").Where("id = ?", orgID)
+	query := db.Table("organizations").Select("settings, timezone, currency").Where("id = ?", orgID)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -59,7 +60,7 @@ func (r *OrganizationSettingsRepository) get(ctx context.Context, tx *gorm.DB, l
 	}
 	settings := r.decode(ctx, orgID, row.Settings)
 	return &dto.OrganizationSettingsView{
-		Ordering: settings.Ordering, Reservations: settings.Reservations, Timezone: row.Timezone,
+		Ordering: settings.Ordering, Reservations: settings.Reservations, Timezone: row.Timezone, Currency: row.Currency,
 	}, nil
 }
 

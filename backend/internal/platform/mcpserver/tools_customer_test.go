@@ -56,6 +56,7 @@ type fakeOrder struct {
 	PaymentURL string
 	// PaymentQRURL is the image URL of the active QR of an open order.
 	PaymentQRURL string
+	Total        decimal.Decimal
 	Lines        []dto.OpenBillProductDetail
 	// Payment is the payment strategy fields an order of the manual strategy reads with.
 	Payment dto.OrderFulfillment
@@ -201,7 +202,7 @@ func (b *fakeBackend) list(q url.Values, closed bool) dto.OpenBillListResponse {
 		if !mine || isClosed != closed {
 			continue
 		}
-		item := &dto.OpenBillWithCreator{ID: o.ID, CreatedAt: o.CreatedAt}
+		item := &dto.OpenBillWithCreator{ID: o.ID, CreatedAt: o.CreatedAt, TotalAmount: o.Total}
 		item.VoidReason = o.voidReason()
 		if o.Paid {
 			paidAt := o.CreatedAt.Add(time.Minute)
@@ -1385,4 +1386,46 @@ func TestUploadProductPhoto_PostsMultipartPhoto(t *testing.T) {
 	require.False(t, isErr, text)
 	assert.Equal(t, "POST /api/products/p1/photo", gotPath)
 	assert.Equal(t, photo, gotPhoto)
+}
+
+func TestCreateDeliveryOrder_CarriesTheOrganizationsCurrency(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.settings = &dto.OrganizationSettingsResponse{Timezone: "America/Bogota", Currency: "COP"}
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
+		"order_type": "takeaway", "lines": []map[string]any{{"product_id": "019a0000-0000-7000-8000-000000000101", "quantity": 1}},
+	})
+
+	require.False(t, isErr, text)
+	var view orderView
+	require.NoError(t, json.Unmarshal([]byte(text), &view))
+	assert.Equal(t, "COP", view.Currency)
+	assert.True(t, decimal.NewFromInt(32000).Equal(view.Total))
+}
+
+func TestCreateDeliveryOrder_UnreadableSettingsLeaveTheOrderWithoutCurrency(t *testing.T) {
+	backend := newFakeBackend(t)
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "create_delivery_order", map[string]any{
+		"order_type": "takeaway", "lines": []map[string]any{{"product_id": "019a0000-0000-7000-8000-000000000101", "quantity": 1}},
+	})
+
+	require.False(t, isErr, text)
+	assert.NotContains(t, text, "currency")
+	assert.Len(t, backend.requestsTo(http.MethodPost, "/api/orders"), 1)
+}
+
+func TestCancelMyOrder_ReturnsTheTotalAndCurrency(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.settings = &dto.OrganizationSettingsResponse{Timezone: "America/Bogota", Currency: "COP"}
+	own, _, _ := ordersOfTwoCustomers(backend)
+	backend.orders[0].Total = decimal.NewFromInt(65000)
+	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
+
+	text, isErr := call(t, cs, "cancel_my_order", map[string]any{"order_id": own})
+
+	require.False(t, isErr, text)
+	assert.JSONEq(t, `{"order_id": "`+own+`", "cancelled": true, "total": "65000", "currency": "COP"}`, text)
 }

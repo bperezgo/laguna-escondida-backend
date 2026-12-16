@@ -1449,7 +1449,7 @@ func (s *OrderService) recordVoid(ctx context.Context, order *dto.OpenBillWithPr
 	if err := s.appendOpenBillDeleteOutbox(ctx, order.ID); err != nil {
 		return fmt.Errorf("%w: %w", orderError.ErrOrderDeletionFailed, err)
 	}
-	if err := s.recordOrderEvent(ctx, dto.MarketingEventOrderCancelled, order.ID, order.OrderFulfillment, decimal.Zero, s.now()); err != nil {
+	if err := s.recordOrderEvent(ctx, dto.MarketingEventOrderCancelled, order.ID, order.OrderFulfillment, order.TotalAmount, s.now()); err != nil {
 		return fmt.Errorf("%w: %w", orderError.ErrOrderDeletionFailed, err)
 	}
 	return nil

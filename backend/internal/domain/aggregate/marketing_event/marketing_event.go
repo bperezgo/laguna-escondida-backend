@@ -90,7 +90,8 @@ func NewOrderEvent(eventType dto.MarketingEventType, subject dto.MarketingOrderS
 		OrderID:        subject.OrderID,
 		CustomerPhone:  guestPhoneDigits(subject.CustomerPhone),
 	}
-	if eventType == dto.MarketingEventOrderPaid {
+	// A cancellation carries the order's total: Meta refuses an OrderCanceled conversion without a currency.
+	if eventType == dto.MarketingEventOrderPaid || eventType == dto.MarketingEventOrderCancelled {
 		amount := subject.Amount.String()
 		body.Amount, body.Currency = &amount, &currency
 	}

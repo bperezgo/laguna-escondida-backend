@@ -58,7 +58,7 @@ func storeMerges(repo *mocks.MockOrganizationSettingsRepository) {
 func TestOrganizationSettingsHandler_Get_200(t *testing.T) {
 	repo := mocks.NewMockOrganizationSettingsRepository(t)
 	repo.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{
-		Timezone: "America/Bogota", Reservations: dto.ReservationSettings{MaxPartySize: 8, MinNoticeMinutes: 120},
+		Timezone: "America/Bogota", Currency: "COP", Reservations: dto.ReservationSettings{MaxPartySize: 8, MinNoticeMinutes: 120},
 	}, nil).Once()
 
 	rec := serve(settingsRouter(t, repo, permissions.RoleAgent), http.MethodGet, "")
@@ -77,7 +77,8 @@ func TestOrganizationSettingsHandler_Get_200(t *testing.T) {
 			"delivery": {"available": true, "reason": null, "paused_reason": null, "closes_at": null, "next_opens_at": null},
 			"takeaway": {"available": true, "reason": null, "paused_reason": null, "closes_at": null, "next_opens_at": null}
 		},
-		"timezone": "America/Bogota"
+		"timezone": "America/Bogota",
+		"currency": "COP"
 	}`, rec.Body.String())
 }
 

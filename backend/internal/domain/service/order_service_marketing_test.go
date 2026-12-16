@@ -134,8 +134,9 @@ func TestOrderService_DeleteOrder_AnAgentOrderRecordsOrderCancelled(t *testing.T
 	events := outbox.events()
 	require.Len(t, events, 1)
 	assert.Equal(t, dto.MarketingEventOrderCancelled, events[0].Type)
-	assert.NotContains(t, string(events[0].Body), "amount")
-	assert.NotContains(t, string(events[0].Body), "currency")
+	total := singleProductOpenBill(openBillID1).TotalAmount.String()
+	assert.Contains(t, string(events[0].Body), `"amount":"`+total+`"`, "the cancelled order's total, for the ad conversion")
+	assert.Contains(t, string(events[0].Body), `"currency":"COP"`)
 }
 
 func TestOrderService_DeleteOrder_AStaffOrderRecordsNothing(t *testing.T) {
