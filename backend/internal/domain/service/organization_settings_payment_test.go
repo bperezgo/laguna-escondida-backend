@@ -45,3 +45,13 @@ func TestOrganizationSettingsService_Get_PaymentSettingsFailure(t *testing.T) {
 
 	require.ErrorContains(t, err, "db down")
 }
+
+func TestOrganizationSettingsService_Get_CarriesTheCurrency(t *testing.T) {
+	repo := mocks.NewMockOrganizationSettingsRepository(t)
+	repo.EXPECT().Get(mock.Anything).Return(&dto.OrganizationSettingsView{Timezone: bogotaTZ, Currency: "COP"}, nil).Once()
+
+	res, err := NewOrganizationSettingsService(repo).Get(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, "COP", res.Currency)
+}

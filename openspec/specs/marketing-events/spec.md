@@ -84,7 +84,7 @@ Order events SHALL be POSTed to `<events URL>/backend/events` with the body `{ev
 - `customer_user_id` is the guest's user id on that channel, or `null`;
 - `order_id` is the id the customer toolset returns;
 - `customer_phone` is E.164 digits without `+`, or the empty string when the order has no phone;
-- `amount` is the decimal string of the amount paid, and `currency` the organization's ISO 4217 code. Both are omitted on `order.cancelled`.
+- `amount` is the decimal string of the amount paid (on `order.cancelled`, the order's total), and `currency` the organization's ISO 4217 code. Meta refuses an OrderCanceled conversion without a currency.
 
 #### Scenario: A paid delivery order
 

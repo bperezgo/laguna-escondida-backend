@@ -52,6 +52,7 @@ type OrganizationSettingsView struct {
 	Ordering     OrderingSettings    `json:"ordering"`
 	Reservations ReservationSettings `json:"reservations"`
 	Timezone     string              `json:"timezone"`
+	Currency     string              `json:"currency"`
 }
 
 type OrganizationSettingsResponse struct {
@@ -59,6 +60,8 @@ type OrganizationSettingsResponse struct {
 	Reservations ReservationSettings  `json:"reservations"`
 	Availability OrderingAvailability `json:"availability"`
 	Timezone     string               `json:"timezone"`
+	// Currency is the organization's ISO 4217 code, read-only here.
+	Currency string `json:"currency"`
 	// PaymentStrategy is how agent orders are paid; read-only here, set at /api/organization/payment-settings.
 	// Cloud only, and only on a read: the customer agent cannot read those settings.
 	PaymentStrategy *PaymentStrategy `json:"payment_strategy,omitempty"`

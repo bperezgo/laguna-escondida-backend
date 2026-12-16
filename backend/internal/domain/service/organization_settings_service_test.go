@@ -76,7 +76,7 @@ func (f *settingsFixture) stored(ordering dto.OrderingSettings, timezone string)
 	f.repo.EXPECT().Get(mock.Anything).
 		RunAndReturn(func(context.Context) (*dto.OrganizationSettingsView, error) {
 			// The repository reads an unsaved reservations section as its defaults.
-			return &dto.OrganizationSettingsView{Ordering: f.current, Reservations: reservationSettingsDefaults(), Timezone: f.timezone}, nil
+			return &dto.OrganizationSettingsView{Ordering: f.current, Reservations: reservationSettingsDefaults(), Timezone: f.timezone, Currency: "COP"}, nil
 		}).Maybe()
 	f.repo.EXPECT().UpdateOrdering(mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, merge ports.OrderingMerge) (*dto.OrganizationSettingsView, error) {
@@ -376,7 +376,8 @@ func TestOrganizationSettingsService_Get_NothingStoredReadsAsDefaults(t *testing
 			"delivery": {"available": true, "reason": null, "paused_reason": null, "closes_at": null, "next_opens_at": null},
 			"takeaway": {"available": true, "reason": null, "paused_reason": null, "closes_at": null, "next_opens_at": null}
 		},
-		"timezone": "America/Bogota"
+		"timezone": "America/Bogota",
+		"currency": "COP"
 	}`, string(body))
 }
 

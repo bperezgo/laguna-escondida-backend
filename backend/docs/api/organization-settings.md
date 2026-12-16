@@ -129,9 +129,12 @@ Delivery paused during a rush; takeaway open until 22:30 on a Monday in Bogotá.
     }
   },
   "timezone": "America/Bogota",
+  "currency": "COP",
   "payment_strategy": "wompi"
 }
 ```
+
+`timezone` and `currency` (ISO 4217) are the organization's, read-only here (see [Organizations](./organizations.md)).
 
 An organization that never saved settings reads as both types `paused: false`, `paused_reason: null`, `schedule: []`, both available, and `reservations` with auto-confirm off: `{"auto_confirm_enabled": false, "max_party_size": 8, "min_notice_minutes": 120, "daily_guest_cap": null, "schedule": []}`.
 

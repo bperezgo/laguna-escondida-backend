@@ -347,7 +347,9 @@ type orderView struct {
 	OrderType dto.OrderType   `json:"order_type"`
 	CreatedAt *time.Time      `json:"created_at,omitempty"`
 	Total     decimal.Decimal `json:"total"`
-	ZoneID    *string         `json:"zone_id,omitempty"`
+	// Currency is what marketing-app reports the order's ad conversion in; absent when it could not be read.
+	Currency string  `json:"currency,omitempty"`
+	ZoneID   *string `json:"zone_id,omitempty"`
 	// DeliveryFee is already in Total; set on a delivery only.
 	DeliveryFee  *decimal.Decimal `json:"delivery_fee,omitempty"`
 	PaymentState string           `json:"payment_state"`
@@ -558,18 +560,31 @@ func (c *Client) ordersOf(ctx context.Context, path string, who dto.CustomerIden
 	return list.OpenBills, nil
 }
 
-// ownsUnpaidOrder: only the active list counts, so a paid or voided order is "not found".
-func (c *Client) ownsUnpaidOrder(ctx context.Context, who dto.CustomerIdentity, orderID string) (bool, error) {
+// unpaidOrderOf: only the active list counts, so a paid or voided order is "not found" (nil).
+func (c *Client) unpaidOrderOf(ctx context.Context, who dto.CustomerIdentity, orderID string) (*dto.OpenBillWithCreator, error) {
 	orders, err := c.ordersOf(ctx, "/api/orders", who)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for _, o := range orders {
 		if o.ID == orderID {
-			return true, nil
+			return o, nil
 		}
 	}
-	return false, nil
+	return nil, nil
+}
+
+// organizationCurrency is "" when the settings can't be read: an order is never refused for its currency.
+func (c *Client) organizationCurrency(ctx context.Context) string {
+	body, err := c.Get(ctx, "/api/organization/settings", nil)
+	if err != nil {
+		return ""
+	}
+	var settings dto.OrganizationSettingsResponse
+	if err := json.Unmarshal(body, &settings); err != nil {
+		return ""
+	}
+	return settings.Currency
 }
 
 func (c *Client) orderDetail(ctx context.Context, path string) (*dto.OpenBillWithProducts, error) {
@@ -855,7 +870,9 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		if err := json.Unmarshal(body, &order); err != nil {
 			return toolError(fmt.Errorf("decode order: %w", err))
 		}
-		return jsonOK(json.Marshal(writtenOrderView(&order, items, c.lineChoices(ctx, items))))
+		view := writtenOrderView(&order, items, c.lineChoices(ctx, items))
+		view.Currency = c.organizationCurrency(ctx)
+		return jsonOK(json.Marshal(view))
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -871,11 +888,11 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		if err != nil {
 			return toolError(err)
 		}
-		owned, err := c.ownsUnpaidOrder(ctx, who, in.OrderID)
+		owned, err := c.unpaidOrderOf(ctx, who, in.OrderID)
 		if err != nil {
 			return backendFailure("the order could not be updated", err)
 		}
-		if !owned {
+		if owned == nil {
 			return toolError(errOrderNotFound)
 		}
 		current, err := c.orderDetail(ctx, "/api/orders/"+url.PathEscape(in.OrderID))
@@ -908,20 +925,22 @@ func registerCustomerTools(s *mcp.Server, c *Client) {
 		if err != nil {
 			return toolError(err)
 		}
-		owned, err := c.ownsUnpaidOrder(ctx, who, in.OrderID)
+		order, err := c.unpaidOrderOf(ctx, who, in.OrderID)
 		if err != nil {
 			return backendFailure("the order could not be cancelled", err)
 		}
-		if !owned {
+		if order == nil {
 			return toolError(errOrderNotFound)
 		}
 		if _, err := c.Delete(ctx, "/api/orders/"+url.PathEscape(in.OrderID)); err != nil {
 			return backendFailure("the order was not cancelled", err)
 		}
 		return jsonOK(json.Marshal(struct {
-			OrderID   string `json:"order_id"`
-			Cancelled bool   `json:"cancelled"`
-		}{in.OrderID, true}))
+			OrderID   string          `json:"order_id"`
+			Cancelled bool            `json:"cancelled"`
+			Total     decimal.Decimal `json:"total"`
+			Currency  string          `json:"currency,omitempty"`
+		}{in.OrderID, true, order.TotalAmount, c.organizationCurrency(ctx)}))
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

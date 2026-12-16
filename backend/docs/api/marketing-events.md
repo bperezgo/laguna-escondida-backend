@@ -72,8 +72,8 @@ marketing-app's existing ad-conversions contract. Unknown orders (ones the agent
 | `contact_id`     | string \| null | Encargado's contact id, echoed from `X-Contact-Id`; `null` when unknown |
 | `order_id`       | string | The id the customer toolset returns                              |
 | `customer_phone` | string | E.164 digits without `+`                                         |
-| `amount`         | string | Decimal string of the amount paid. `order.paid` only             |
-| `currency`       | string | The organization's ISO 4217 code. `order.paid` only              |
+| `amount`         | string | Decimal string of the amount paid; on `order.cancelled`, the order's total |
+| `currency`       | string | The organization's ISO 4217 code                                  |
 
 `order.paid`:
 
@@ -101,7 +101,9 @@ marketing-app's existing ad-conversions contract. Unknown orders (ones the agent
   "channel_id": "ch_1",
   "contact_id": null,
   "order_id": "019a0000-0000-7000-8000-0000000000d1",
-  "customer_phone": "573005551234"
+  "customer_phone": "573005551234",
+  "amount": "45000",
+  "currency": "COP"
 }
 ```
 

@@ -114,7 +114,7 @@ func (s *OrganizationSettingsService) respond(view *dto.OrganizationSettingsView
 	}
 	return &dto.OrganizationSettingsResponse{
 		Ordering: settings, Reservations: reservation.NormalizeSettings(view.Reservations),
-		Availability: availability, Timezone: view.Timezone,
+		Availability: availability, Timezone: view.Timezone, Currency: view.Currency,
 	}, nil
 }
 
