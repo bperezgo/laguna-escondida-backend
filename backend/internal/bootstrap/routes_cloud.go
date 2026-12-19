@@ -168,6 +168,7 @@ func RegisterDeliveryRoutes(router *gin.Engine, deliveries *handler.DeliveryHand
 func RegisterReservationRoutes(router *gin.Engine, reservations *handler.ReservationHandler, contacts *handler.ContactHandler, jwtService *service.JWTService) {
 	r := router.Group("/api/reservations", handler.JWTAuthMiddleware(jwtService))
 	r.GET("", handler.RequirePermission(permissions.ReservationsRead), reservations.ListHandler)
+	r.GET("/hours", handler.RequireAnyPermission(permissions.ReservationsRead, permissions.ReservationsCreate), reservations.HoursHandler)
 	r.GET("/:id", handler.RequirePermission(permissions.ReservationsRead), reservations.GetHandler)
 	r.POST("", handler.RequireAnyPermission(permissions.ReservationsCreate, permissions.ReservationsManage), reservations.CreateHandler)
 	r.POST("/:id/confirm", handler.RequirePermission(permissions.ReservationsManage), reservations.ConfirmHandler)

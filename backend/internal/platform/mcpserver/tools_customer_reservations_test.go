@@ -44,9 +44,24 @@ func reservationBackend(t *testing.T, stored []*dto.Reservation) *fakeBackend {
 	b := newFakeBackend(t)
 	b.override = func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/reservations/hours":
+			b.writeJSON(w, http.StatusOK, map[string]any{
+				"timezone": "America/Bogota",
+				"schedule": []map[string]string{{"day": "sat", "opens": "10:00", "closes": "22:00"}},
+			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/reservations":
 			var req dto.CreateReservationRequest
 			require.NoError(t, json.Unmarshal(b.lastBody(), &req))
+			if strings.HasSuffix(req.StartsAt, "T07:00:00-05:00") || strings.HasSuffix(req.StartsAt, "T06:00:00-05:00") {
+				var next any = "2026-12-19T10:00:00-05:00"
+				if strings.HasSuffix(req.StartsAt, "T06:00:00-05:00") {
+					next = nil
+				}
+				b.writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error": "the reservation is outside the reservation hours", "code": "OUTSIDE_RESERVATION_HOURS", "next_opens_at": next,
+				})
+				return true
+			}
 			if req.PartySize > 50 {
 				b.writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid party_size: must be between 1 and 50", "code": "VALIDATION_ERROR", "field": "party_size"})
 				return true
@@ -685,4 +700,40 @@ func TestGetMyReservations_ModelNamedOtherUserID(t *testing.T) {
 	gets := backend.requestsTo(http.MethodGet, "/api/reservations")
 	require.Len(t, gets, 1)
 	assert.NotContains(t, gets[0].Query, otherUserID)
+}
+
+func TestGetReservationHours_ReturnsTheSchedule(t *testing.T) {
+	backend := reservationBackend(t, nil)
+	cs := connectCustomer(t, backend, map[string]string{})
+
+	text, isErr := call(t, cs, "get_reservation_hours", map[string]any{})
+
+	require.False(t, isErr, text)
+	assert.Contains(t, text, "America/Bogota")
+	assert.Contains(t, text, `"sat"`)
+	assert.Empty(t, backend.requestsTo(http.MethodPost, "/api/reservations"))
+}
+
+func TestCreateMyReservation_OutsideTheHours(t *testing.T) {
+	headers := callerHeaders(map[string]string{channelIDHeader: "ch_1", conversationIDHeader: "conv_9"})
+
+	t.Run("with a next opening", func(t *testing.T) {
+		cs := connectCustomer(t, reservationBackend(t, nil), headers)
+
+		text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": "2026-12-19T07:00:00-05:00"})
+
+		require.True(t, isErr, text)
+		assert.Contains(t, text, "no reservation was created")
+		assert.Contains(t, text, "2026-12-19T10:00:00-05:00")
+		assert.Contains(t, text, "get_reservation_hours")
+	})
+
+	t.Run("no opening this week", func(t *testing.T) {
+		cs := connectCustomer(t, reservationBackend(t, nil), headers)
+
+		text, isErr := call(t, cs, "create_my_reservation", map[string]any{"name": "Ana", "party_size": 2, "starts_at": "2026-12-19T06:00:00-05:00"})
+
+		require.True(t, isErr, text)
+		assert.Contains(t, text, "No reservation hours open in the next seven days")
+	})
 }

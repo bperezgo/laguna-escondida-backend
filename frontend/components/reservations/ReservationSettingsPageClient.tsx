@@ -95,7 +95,7 @@ export default function ReservationSettingsPageClient({
           </h1>
           <p style={{ margin: "0.5rem 0 0", color: "var(--color-text-secondary)", fontSize: "1rem" }}>
             Qué reservas del agente confirma el agente sin esperar al equipo. Las demás llegan al tablero como
-            solicitudes, como siempre. Nunca se rechaza una reserva por estas reglas.
+            solicitudes. Fuera del horario de reservas, el agente no toma la reserva.
           </p>
         </div>
         {children}
@@ -273,9 +273,10 @@ export default function ReservationSettingsPageClient({
         <CardBody>
           <h2 style={{ margin: 0, fontSize: "1.25rem", color: "var(--color-text-primary)" }}>Horario</h2>
           <p style={{ margin: "0.25rem 0 1rem", color: "var(--color-text-secondary)", fontSize: "0.9rem" }}>
-            Solo se confirman solas las reservas que empiezan dentro de estas franjas, en la zona horaria del
-            restaurante ({timezone}). Sin franjas: a cualquier hora. Si el cierre es antes de la apertura, la franja
-            termina al día siguiente.
+            El agente solo toma reservas que empiezan dentro de estas franjas, en la zona horaria del restaurante
+            ({timezone}); fuera de ellas le dice al cliente cuándo puede reservar. El equipo puede crear reservas a
+            cualquier hora. Sin franjas: a cualquier hora. Si el cierre es antes de la apertura, la franja termina al
+            día siguiente.
           </p>
           {scheduleListError && (
             <p style={{ color: "var(--color-danger)", margin: "0 0 0.75rem" }}>{scheduleListError}</p>

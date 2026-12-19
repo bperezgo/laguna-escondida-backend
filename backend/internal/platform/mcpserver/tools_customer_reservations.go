@@ -66,12 +66,25 @@ func decodeReservation(body []byte) (*dto.Reservation, error) {
 
 func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_reservation_hours",
+		Description: "Read the restaurant's reservation hours: the timezone and the weekly windows (day, opens, closes) in which a table can start. " +
+			"An empty schedule means any time. Call this before offering or booking a time; a booking outside these windows is refused.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		body, err := c.Get(ctx, "/api/reservations/hours", nil)
+		if err != nil {
+			return backendFailure("the reservation hours could not be loaded", err)
+		}
+		return jsonOK(body, nil)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name: "create_my_reservation",
 		Description: "Book a table for the customer in this chat. Confirm the name, party size, date and time with the customer first. " +
 			"Read the result's status before answering. If it is confirmed, the table is booked: tell the customer it is confirmed; " +
 			"no further message will be sent about it. If it is requested, it is not confirmed yet: tell the customer that the " +
 			"restaurant's staff will confirm it, and that they will be messaged once it is confirmed or declined. " +
-			"pending_reason says why it waits for staff; it is for you, not a refusal.",
+			"pending_reason says why it waits for staff; it is for you, not a refusal. " +
+			"Check get_reservation_hours first: a time outside the reservation hours is refused.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in createMyReservationInput) (*mcp.CallToolResult, any, error) {
 		who, err := customerIdentity(req)
 		if err != nil {
@@ -92,6 +105,9 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 			Origin:           origin,
 		})
 		if err != nil {
+			if refusal := reservationHoursRefusal(err); refusal != nil {
+				return toolError(refusal)
+			}
 			return backendFailure("the reservation was not created", err)
 		}
 		created, err := decodeReservation(body)
@@ -169,4 +185,22 @@ func registerCustomerReservationTools(s *mcp.Server, c *Client) {
 		return jsonOK(json.Marshal(viewReservation(cancelled)))
 	})
 
+}
+
+// reservationHoursRefusal words the backend's 422 OUTSIDE_RESERVATION_HOURS for the agent, or nil for any other error.
+func reservationHoursRefusal(err error) error {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity || refusalCode(apiErr) != "OUTSIDE_RESERVATION_HOURS" {
+		return nil
+	}
+	var body struct {
+		NextOpensAt *time.Time `json:"next_opens_at"`
+	}
+	_ = json.Unmarshal(apiErr.Body, &body)
+	when := "No reservation hours open in the next seven days."
+	if body.NextOpensAt != nil {
+		when = "The restaurant next takes reservations at " + body.NextOpensAt.Format(time.RFC3339) + "."
+	}
+	return errors.New("the requested time is outside the restaurant's reservation hours; no reservation was created. " + when +
+		" Tell the customer and offer a time inside the hours from get_reservation_hours.")
 }

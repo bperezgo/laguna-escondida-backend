@@ -162,6 +162,7 @@ POST /api/reservations/:id/confirm laguna-escondida/backend/internal/platform/ha
 POST /api/reservations/:id/decline laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).DeclineHandler-fm
 POST /api/reservations/:id/no-show laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).NoShowHandler-fm
 POST /api/reservations/:id/visited laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).VisitedHandler-fm
+GET /api/reservations/hours laguna-escondida/backend/internal/platform/handler.(*ReservationHandler).HoursHandler-fm
 POST /api/signup/google laguna-escondida/backend/internal/platform/handler.(*SignupHandler).GoogleSignupHandler-fm
 GET /api/sse/commands/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamCommandsHandler-fm
 GET /api/sse/open-bill-products/:area laguna-escondida/backend/internal/platform/handler.(*SSEHandler).StreamOpenBillProductsHandler-fm

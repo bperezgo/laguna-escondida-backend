@@ -45,7 +45,7 @@ const (
 	PendingReasonDisabled        ReservationPendingReason = "disabled"
 	PendingReasonPartySize       ReservationPendingReason = "party_size"
 	PendingReasonNotice          ReservationPendingReason = "notice"
-	PendingReasonOutsideSchedule ReservationPendingReason = "outside_schedule"
+	PendingReasonOutsideSchedule ReservationPendingReason = "outside_schedule" // set only before reservation-hours; kept so old rows read back
 	PendingReasonDailyCap        ReservationPendingReason = "daily_cap"
 )
 
@@ -65,6 +65,12 @@ type ReservationSettingsPatch struct {
 	MinNoticeMinutes   *int             `json:"min_notice_minutes"`
 	DailyGuestCap      *int             `json:"daily_guest_cap"`
 	Schedule           *[]OpeningWindow `json:"schedule"`
+}
+
+// ReservationHours is what the agent and the staff form read: the schedule in the organization's timezone.
+type ReservationHours struct {
+	Timezone string          `json:"timezone"`
+	Schedule []OpeningWindow `json:"schedule"`
 }
 
 type Reservation struct {

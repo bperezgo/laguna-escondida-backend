@@ -1,3 +1,5 @@
+import type { OpeningWindow } from "./organizationSettings";
+
 export type ReservationStatus =
   | "requested"
   | "confirmed"
@@ -62,4 +64,10 @@ export interface CreateStaffReservationRequest {
   starts_at: string;
   notes?: string;
   source: "phone" | "staff";
+}
+
+/** The agent's reservation hours, read by the staff form to warn about a time outside them. */
+export interface ReservationHours {
+  timezone: string;
+  schedule: OpeningWindow[];
 }

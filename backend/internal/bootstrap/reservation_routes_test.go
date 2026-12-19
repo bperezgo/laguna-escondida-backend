@@ -21,6 +21,7 @@ func reservationRoutes() []struct{ method, path string } {
 	return []struct{ method, path string }{
 		{http.MethodGet, "/api/reservations"},
 		{http.MethodGet, "/api/reservations/" + testReservationID},
+		{http.MethodGet, "/api/reservations/hours"},
 		{http.MethodPost, "/api/reservations"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/confirm"},
 		{http.MethodPost, "/api/reservations/" + testReservationID + "/decline"},

@@ -87,14 +87,10 @@ func TestReservationService_Create_AutoConfirmPolicy(t *testing.T) {
 			wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonNotice},
 		{name: "exactly the notice", policy: autoConfirmPolicy(), partySize: 4, startsAt: now.Add(120 * time.Minute),
 			guests: intPtr(0), countDay: 8, wantStatus: dto.ReservationStatusConfirmed},
-		{name: "outside the schedule", policy: saturdayOnly, partySize: 4, startsAt: crmAt(t, 9, 12, 0),
-			wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonOutsideSchedule},
 		{name: "inside the schedule", policy: saturdayOnly, partySize: 4, startsAt: crmAt(t, 14, 20, 0),
 			guests: intPtr(0), countDay: 14, wantStatus: dto.ReservationStatusConfirmed},
 		{name: "inside a window past midnight", policy: fridayNight, partySize: 4, startsAt: crmAt(t, 14, 1, 0),
 			guests: intPtr(0), countDay: 14, wantStatus: dto.ReservationStatusConfirmed},
-		{name: "after a window past midnight closes", policy: fridayNight, partySize: 4, startsAt: crmAt(t, 14, 3, 0),
-			wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonOutsideSchedule},
 		{name: "the day is full", policy: autoConfirmPolicy(), partySize: 4, startsAt: crmAt(t, 14, 20, 0),
 			guests: intPtr(118), countDay: 14, wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonDailyCap},
 		{name: "one guest over the cap", policy: autoConfirmPolicy(), partySize: 4, startsAt: crmAt(t, 14, 20, 0),
@@ -132,6 +128,135 @@ func TestReservationService_Create_AutoConfirmPolicy(t *testing.T) {
 			assert.Len(t, f.live.statuses(), 1, "staff screens hear of it either way")
 		})
 	}
+}
+
+func TestReservationService_Create_OutsideReservationHours(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	saturday := []dto.OpeningWindow{{Day: "sat", Opens: "10:00", Closes: "22:00"}}
+	withSchedule := func(policy dto.ReservationSettings, schedule []dto.OpeningWindow) dto.ReservationSettings {
+		policy.Schedule = schedule
+		return policy
+	}
+	fridayNight := []dto.OpeningWindow{{Day: "fri", Opens: "18:00", Closes: "02:00"}}
+
+	refused := []struct {
+		name     string
+		policy   dto.ReservationSettings
+		startsAt time.Time
+		wantNext *time.Time
+	}{
+		{name: "seven in the morning", policy: withSchedule(autoConfirmPolicy(), saturday), startsAt: crmAt(t, 14, 7, 0), wantNext: timePtr(crmAt(t, 14, 10, 0))},
+		{name: "auto-confirm off", policy: withSchedule(reservationSettingsDefaults(), saturday), startsAt: crmAt(t, 14, 7, 0), wantNext: timePtr(crmAt(t, 14, 10, 0))},
+		{name: "the closing minute", policy: withSchedule(autoConfirmPolicy(), saturday), startsAt: crmAt(t, 14, 22, 0), wantNext: timePtr(crmAt(t, 21, 10, 0))},
+		{name: "a closed day", policy: withSchedule(autoConfirmPolicy(), saturday), startsAt: crmAt(t, 9, 13, 0), wantNext: timePtr(crmAt(t, 14, 10, 0))},
+		{name: "after a past-midnight window closes", policy: withSchedule(autoConfirmPolicy(), fridayNight), startsAt: crmAt(t, 14, 3, 0)},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newAutoConfirmFixture(t, now, tt.policy)
+			f.contacts.EXPECT().Touch(mock.Anything, mock.Anything).Return(&dto.Contact{ID: "contact-1"}, nil).Once()
+
+			_, err := f.service.Create(crmContext(), agentRequestFor(now, 4, tt.startsAt))
+
+			var outside *domainError.OutsideReservationHoursError
+			require.ErrorAs(t, err, &outside)
+			require.ErrorIs(t, err, domainError.ErrOutsideReservationHours)
+			if tt.wantNext != nil {
+				require.NotNil(t, outside.NextOpensAt)
+				assert.True(t, tt.wantNext.Equal(*outside.NextOpensAt), "next opening: want %s, got %s", tt.wantNext, outside.NextOpensAt)
+			}
+			f.repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+			f.repo.AssertNotCalled(t, "LockDayAndCountGuests", mock.Anything, mock.Anything, mock.Anything)
+			assert.Empty(t, f.live.statuses())
+		})
+	}
+
+	stored := []struct {
+		name       string
+		policy     dto.ReservationSettings
+		startsAt   time.Time
+		countDay   int
+		wantStatus dto.ReservationStatus
+		wantReason dto.ReservationPendingReason
+	}{
+		{name: "no schedule", policy: reservationSettingsDefaults(), startsAt: crmAt(t, 14, 7, 0),
+			wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonDisabled},
+		{name: "inside the hours, policy off", policy: withSchedule(reservationSettingsDefaults(), saturday), startsAt: crmAt(t, 14, 13, 0),
+			wantStatus: dto.ReservationStatusRequested, wantReason: dto.PendingReasonDisabled},
+		{name: "a window past midnight", policy: withSchedule(autoConfirmPolicy(), fridayNight), startsAt: crmAt(t, 14, 1, 0),
+			countDay: 14, wantStatus: dto.ReservationStatusConfirmed},
+	}
+	for _, tt := range stored {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newAutoConfirmFixture(t, now, tt.policy)
+			f.acceptsCreate()
+			if tt.countDay != 0 {
+				f.countsGuests(0, tt.countDay)
+			}
+
+			result, err := f.service.Create(crmContext(), agentRequestFor(now, 4, tt.startsAt))
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantStatus, result.Status)
+			if tt.wantReason == "" {
+				assert.Nil(t, result.PendingReason)
+			} else {
+				require.NotNil(t, result.PendingReason)
+				assert.Equal(t, tt.wantReason, *result.PendingReason)
+			}
+		})
+	}
+
+	t.Run("validation comes first", func(t *testing.T) {
+		f := newAutoConfirmFixture(t, now, withSchedule(autoConfirmPolicy(), saturday))
+
+		_, err := f.service.Create(crmContext(), agentRequestFor(now, 80, crmAt(t, 14, 7, 0)))
+
+		var validation *domainError.ValidationError
+		require.ErrorAs(t, err, &validation)
+		assert.Equal(t, "party_size", validation.Field)
+		f.contacts.AssertNotCalled(t, "Touch", mock.Anything, mock.Anything)
+	})
+}
+
+func TestReservationService_Hours(t *testing.T) {
+	now := crmAt(t, 8, 15, 0)
+	saturday := []dto.OpeningWindow{{Day: "sat", Opens: "10:00", Closes: "22:00"}}
+
+	t.Run("returns the schedule and timezone", func(t *testing.T) {
+		policy := reservationSettingsDefaults()
+		policy.Schedule = saturday
+		f := newAutoConfirmFixture(t, now, policy)
+
+		hours, err := f.service.Hours(crmContext())
+
+		require.NoError(t, err)
+		assert.Equal(t, &dto.ReservationHours{Timezone: crmTimezone, Schedule: saturday}, hours)
+	})
+
+	t.Run("nil schedule reads as empty", func(t *testing.T) {
+		policy := reservationSettingsDefaults()
+		policy.Schedule = nil
+		f := newAutoConfirmFixture(t, now, policy)
+
+		hours, err := f.service.Hours(crmContext())
+
+		require.NoError(t, err)
+		assert.NotNil(t, hours.Schedule)
+		assert.Empty(t, hours.Schedule)
+	})
+
+	t.Run("settings failure", func(t *testing.T) {
+		f := newReservationFixture(t, now)
+		settings := mocks.NewMockOrganizationSettingsRepository(t)
+		settings.EXPECT().Get(mock.Anything).Return(nil, errors.New("db down")).Once()
+		f.service = NewReservationService(f.repo, f.contacts, f.outbox, settings,
+			newRecordingEvents(t, f.outbox), f.live, "CO", discardLogger(), fixedClock(now))
+
+		_, err := f.service.Hours(crmContext())
+
+		require.ErrorIs(t, err, domainError.ErrReservationOperation)
+	})
 }
 
 func TestReservationService_Create_StaffReservationsIgnoreThePolicy(t *testing.T) {
@@ -194,3 +319,5 @@ func TestReservationService_Confirm_StaffConfirmingAnAgentRequestRecordsTheEvent
 	require.Len(t, events, 1)
 	assert.Equal(t, dto.MarketingEventReservationConfirmed, events[0].Type)
 }
+
+func timePtr(t time.Time) *time.Time { return &t }

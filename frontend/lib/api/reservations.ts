@@ -3,6 +3,7 @@ import type {
   CreateStaffReservationRequest,
   Reservation,
   ReservationAction,
+  ReservationHours,
   ReservationListResponse,
 } from "@/types/reservation";
 
@@ -22,6 +23,11 @@ export const reservationsApi = {
   listActive(from: string): Promise<ReservationListResponse> {
     const query = new URLSearchParams({ status: "requested,confirmed", from });
     return apiRequest<ReservationListResponse>(`/reservations?${query}`);
+  },
+
+  /** The weekly windows in which the agent may book; empty means any time. */
+  hours(): Promise<ReservationHours> {
+    return apiRequest<ReservationHours>("/reservations/hours");
   },
 
   /** Stored as confirmed: no message goes to the guest. */
