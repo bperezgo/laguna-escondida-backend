@@ -146,6 +146,15 @@ func (h *ReservationHandler) VisitedHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+func (h *ReservationHandler) HoursHandler(c *gin.Context) {
+	result, err := h.reservations.Hours(c.Request.Context())
+	if err != nil {
+		respondCRMError(c, "reading reservation hours", err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 type ContactHandler struct {
 	contacts *service.ContactService
 }
@@ -194,11 +203,14 @@ func optionalInt(raw string) (int, error) {
 func respondCRMError(c *gin.Context, action string, err error) {
 	var validation *domainError.ValidationError
 	var transition *domainError.ReservationTransitionError
+	var outside *domainError.OutsideReservationHoursError
 	switch {
 	case errors.As(err, &validation):
 		c.JSON(http.StatusBadRequest, gin.H{"error": validation.Error(), "code": "VALIDATION_ERROR", "field": validation.Field})
 	case errors.As(err, &transition):
 		c.JSON(http.StatusConflict, gin.H{"error": transition.Error(), "code": "INVALID_RESERVATION_TRANSITION", "from": transition.From, "to": transition.To})
+	case errors.As(err, &outside):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": outside.Error(), "code": "OUTSIDE_RESERVATION_HOURS", "next_opens_at": outside.NextOpensAt})
 	case errors.Is(err, domainError.ErrReservationNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "reservation not found", "code": "RESERVATION_NOT_FOUND"})
 	case errors.Is(err, domainError.ErrContactNotFound):

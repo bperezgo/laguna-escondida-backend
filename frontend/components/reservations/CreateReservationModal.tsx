@@ -1,11 +1,13 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Button, Input, Modal, Select, Textarea } from "@/components/ui";
 import { ApiError } from "@/lib/api/config";
 import { reservationsApi } from "@/lib/api/reservations";
 import { formatSettings } from "@/lib/format";
+import { scheduleWarning } from "@/lib/reservations/hours";
 import { MAX_DAYS_AHEAD, shiftDay, startsAtInZone } from "@/lib/reservations/reservations";
+import type { OpeningWindow } from "@/types/organizationSettings";
 import type { CreateStaffReservationRequest, Reservation } from "@/types/reservation";
 
 type Field = "name" | "customer_phone" | "party_size" | "starts_at" | "notes";
@@ -42,6 +44,16 @@ export default function CreateReservationModal({ open, onClose, day, today, onCr
   const [saving, setSaving] = useState(false);
   const [fieldError, setFieldError] = useState<Partial<Record<Field, string>>>({});
   const [formError, setFormError] = useState("");
+  const [schedule, setSchedule] = useState<OpeningWindow[]>([]);
+
+  useEffect(() => {
+    reservationsApi
+      .hours()
+      .then((hours) => setSchedule(hours.schedule))
+      .catch(() => {});
+  }, []);
+
+  const hoursWarning = scheduleWarning(schedule, date, time);
 
   const close = () => {
     if (!saving) onClose();
@@ -155,6 +167,9 @@ export default function CreateReservationModal({ open, onClose, day, today, onCr
           value={time}
           onChange={(e) => setTime(e.target.value)}
         />
+        {hoursWarning && (
+          <p style={{ gridColumn: "1 / -1", margin: 0, color: "var(--color-warning-text)" }}>{hoursWarning}</p>
+        )}
         <div style={{ gridColumn: "1 / -1" }}>
           <Textarea
             label="Notas (opcional)"

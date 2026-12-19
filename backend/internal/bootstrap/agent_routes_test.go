@@ -70,10 +70,11 @@ var agentReachableRoutes = map[string]bool{
 	"GET /api/organization/settings":   true,
 	"PATCH /api/organization/settings": true,
 	// reservations:read — every reservation and contact, as orders:read reads every order.
-	"GET /api/reservations":     true,
-	"GET /api/reservations/:id": true,
-	"GET /api/contacts":         true,
-	"GET /api/contacts/:id":     true,
+	"GET /api/reservations":       true,
+	"GET /api/reservations/:id":   true,
+	"GET /api/reservations/hours": true,
+	"GET /api/contacts":           true,
+	"GET /api/contacts/:id":       true,
 	// reservations:create — cancelling then needs the guest's phone and finds only their reservations.
 	// POST /api/reservations refuses this probe's empty body: only a whatsapp request passes for the agent.
 	"POST /api/reservations/:id/cancel": true,

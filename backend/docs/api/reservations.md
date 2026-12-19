@@ -63,6 +63,7 @@ Table reservations, from a guest's request to the agent (on WhatsApp, Instagram,
 | ------ | -------------------------------- | ------------------------------ | ------------------------------------ |
 | GET    | `/api/reservations`              | `reservations:read`            | List a day's (or a guest's) reservations |
 | GET    | `/api/reservations/:id`          | `reservations:read`            | Get a reservation                    |
+| GET    | `/api/reservations/hours`        | `reservations:read` or `:create` | Read the reservation hours         |
 | POST   | `/api/reservations`              | `reservations:create` or `:manage` | Create a reservation             |
 | POST   | `/api/reservations/:id/confirm`  | `reservations:manage`          | Confirm a request                    |
 | POST   | `/api/reservations/:id/decline`  | `reservations:manage`          | Decline a request                    |
@@ -332,10 +333,41 @@ curl -X POST "$BASE_URL/reservations" -H "Authorization: Bearer $TOKEN" -H "Cont
 | ------ | ------------------ | ------------------------------------------------------------ |
 | 400    | `VALIDATION_ERROR` | A field is invalid; `field` names it (e.g. `party_size`, `starts_at`, `origin.channel_id`, `customer_identity.channel`, `customer_identity.id`). An `agent` reservation with neither `customer_phone` nor `customer_identity` names `customer_phone` |
 | 403    | —                  | `agent` without `reservations:create`, or another source without `reservations:manage` |
+| 422    | `OUTSIDE_RESERVATION_HOURS` | An `agent` request whose `starts_at` is outside a non-empty [reservation schedule](#reservation-hours). Nothing is stored. `next_opens_at` is the next opening within seven days, in the organization's timezone, or `null` |
 
 ```json
 { "error": "invalid party_size: must be between 1 and 50", "code": "VALIDATION_ERROR", "field": "party_size" }
 ```
+
+```json
+{ "error": "the reservation is outside the reservation hours", "code": "OUTSIDE_RESERVATION_HOURS", "next_opens_at": "2026-12-19T10:00:00-05:00" }
+```
+
+Validation errors win: an invalid `party_size` is answered `400` even when `starts_at` is outside the hours. Staff reservations are never refused for their hour.
+
+---
+
+## Reservation hours
+
+```
+GET /api/reservations/hours
+```
+
+Returns the weekly windows in which an `agent` request may start, in the organization's timezone. Needs `reservations:read` or `reservations:create`, so the agent's API key can call it. It is scoped to the caller's organization and returns only these two fields.
+
+```json
+{
+  "timezone": "America/Bogota",
+  "schedule": [{ "day": "sat", "opens": "10:00", "closes": "22:00" }]
+}
+```
+
+An empty `schedule` means any time. A window whose `closes` is before `opens` ends the next day. The window is `[opens, closes)`: the closing minute is outside. The schedule is set through [`PATCH /api/organization/settings`](./organization-settings.md#reservations), whether or not auto-confirm is on.
+
+| Status | When |
+| ------ | ---- |
+| 401    | No credentials |
+| 403    | The caller holds neither `reservations:read` nor `reservations:create` |
 
 ---
 
@@ -350,8 +382,9 @@ An `agent` request is stored `confirmed` when every rule below holds. Otherwise 
 | `disabled`         | `auto_confirm_enabled` is `true` |
 | `party_size`       | `party_size` is at most `max_party_size` |
 | `notice`           | `starts_at` is at least `min_notice_minutes` after now |
-| `outside_schedule` | The schedule is empty, or `starts_at` falls inside one of its windows (organization timezone) |
 | `daily_cap`        | The `party_size` of that day's `confirmed` and `visited` reservations, from every source, plus this one, is at most `daily_guest_cap`. The day is the organization's calendar day of `starts_at` |
+
+An `agent` request outside the [reservation hours](#reservation-hours) is refused before the policy runs, so no rule above looks at the schedule. `outside_schedule` appears only on reservations stored before this change.
 
 Requests for the same organization and day are checked against the cap one at a time, so two concurrent requests never both take the last seats. A requested reservation then follows the [lifecycle](#lifecycle) like any other.
 

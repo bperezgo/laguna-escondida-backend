@@ -3,6 +3,7 @@ package error
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 var (
@@ -12,6 +13,7 @@ var (
 	ErrReservationTransition     = errors.New("the reservation cannot move to that status")
 	ErrReservationOperation      = errors.New("reservation operation failed")
 	ErrMarketingEventRecordError = errors.New("marketing event could not be recorded")
+	ErrOutsideReservationHours   = errors.New("outside reservation hours")
 )
 
 // ValidationError names the rejected field, e.g. party_size or feedback.review_url.
@@ -37,3 +39,12 @@ func (e *ReservationTransitionError) Error() string {
 func (e *ReservationTransitionError) Unwrap() error {
 	return ErrReservationTransition
 }
+
+// OutsideReservationHoursError: NextOpensAt is nil when no window opens within a week of the requested time.
+type OutsideReservationHoursError struct{ NextOpensAt *time.Time }
+
+func (e *OutsideReservationHoursError) Error() string {
+	return "the reservation is outside the reservation hours"
+}
+
+func (e *OutsideReservationHoursError) Unwrap() error { return ErrOutsideReservationHours }

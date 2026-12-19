@@ -1,6 +1,6 @@
 # Organization Settings API
 
-The calling organization's settings: its **ordering** settings (when it takes **delivery** and **takeaway** orders), and its **reservations** settings (the WhatsApp auto-confirm policy, see [Reservations](#reservations)). Each type has an emergency **pause** switch and a weekly **schedule**. Creating a takeaway or delivery order while that type is unavailable is refused with `422` (see [Orders → Ordering availability](./orders.md#ordering-availability)). `dine_in` is never affected.
+The calling organization's settings: its **ordering** settings (when it takes **delivery** and **takeaway** orders), and its **reservations** settings (the agent's reservation hours and auto-confirm policy, see [Reservations](#reservations)). Each type has an emergency **pause** switch and a weekly **schedule**. Creating a takeaway or delivery order while that type is unavailable is refused with `422` (see [Orders → Ordering availability](./orders.md#ordering-availability)). `dine_in` is never affected.
 
 **Cloud only.** These routes exist only in the cloud binary; on the edge binary they return `404`. The box reads its own organization as unconfigured, so takeaway there is always open.
 

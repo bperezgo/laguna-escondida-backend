@@ -158,3 +158,17 @@ func TestOrganizationSettingsService_Reservations_RequiredPermissions(t *testing
 	}
 	assert.False(t, permissions.HasPermission([]int{permissions.RoleAgent}, permissions.SettingsReservationsUpdate))
 }
+
+func TestOrganizationSettingsService_Update_ScheduleWithAutoConfirmOff(t *testing.T) {
+	svc, _, current := newReservationSettingsFixture(t, reservationSettingsDefaults())
+	schedule := []dto.OpeningWindow{{Day: "sat", Opens: "10:00", Closes: "22:00"}}
+
+	res, err := svc.Update(context.Background(), &dto.UpdateOrganizationSettingsRequest{
+		Reservations: &dto.ReservationSettingsPatch{Schedule: &schedule},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, schedule, res.Reservations.Schedule)
+	assert.False(t, res.Reservations.AutoConfirmEnabled)
+	assert.Equal(t, schedule, current.Schedule)
+}

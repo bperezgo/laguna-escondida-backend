@@ -1201,6 +1201,26 @@ curl -X PATCH "$BASE_URL/organization/settings" \
 # Without daily_guest_cap: 400 {"error":"invalid reservations.daily_guest_cap: is required while auto-confirm is enabled","code":"INVALID_SETTINGS","field":"reservations.daily_guest_cap"}
 ```
 
+### Read Reservation Hours
+
+Needs `reservations:read` or `reservations:create` (the agent's key works). An empty `schedule` means any time.
+
+```bash
+curl "$BASE_URL/reservations/hours" \
+  -H "Authorization: Bearer $TOKEN"
+# 200 {"timezone":"America/Bogota","schedule":[{"day":"sat","opens":"10:00","closes":"22:00"}]}
+```
+
+An agent request outside those hours is refused and nothing is stored:
+
+```bash
+curl -X POST "$BASE_URL/reservations" \
+  -H "Authorization: Bearer $AGENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"customer_phone":"573005551234","name":"Ana","party_size":4,"starts_at":"2026-12-19T07:00:00-05:00","source":"agent","origin":{"channel_id":"ch_1","conversation_id":"conv_9"}}'
+# 422 {"error":"the reservation is outside the reservation hours","code":"OUTSIDE_RESERVATION_HOURS","next_opens_at":"2026-12-19T10:00:00-05:00"}
+```
+
 ---
 
 ## Reservations and Contacts (cloud only)

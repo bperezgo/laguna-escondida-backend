@@ -81,7 +81,22 @@ func TouchesSettings(patch *dto.ReservationSettingsPatch) bool {
 		patch.MinNoticeMinutes != nil || patch.DailyGuestCap != nil || patch.Schedule != nil)
 }
 
-// Decide checks a WhatsApp request against the policy, rule by rule, and never refuses it.
+// CheckSchedule refuses an agent request outside a non-empty schedule; validateStartsAt has already passed.
+func CheckSchedule(schedule []dto.OpeningWindow, req *dto.CreateReservationRequest, now time.Time, loc *time.Location) error {
+	if len(schedule) == 0 {
+		return nil
+	}
+	startsAt, err := validateStartsAt(req.StartsAt, now)
+	if err != nil {
+		return err
+	}
+	if a := ordering.Evaluate(dto.OrderTypeSettings{Schedule: schedule}, loc, startsAt); !a.Available {
+		return &domainError.OutsideReservationHoursError{NextOpensAt: a.NextOpensAt}
+	}
+	return nil
+}
+
+// Decide checks an agent request that is inside the hours against the policy, rule by rule, and never refuses it.
 // confirmedGuests is called only when every other rule passed, so a disabled or failing policy
 // never takes the day's lock.
 func Decide(
@@ -103,9 +118,6 @@ func Decide(
 	}
 	if startsAt.Before(now.Add(time.Duration(policy.MinNoticeMinutes) * time.Minute)) {
 		return pending(dto.PendingReasonNotice), nil
-	}
-	if len(policy.Schedule) > 0 && !ordering.Evaluate(dto.OrderTypeSettings{Schedule: policy.Schedule}, loc, startsAt).Available {
-		return pending(dto.PendingReasonOutsideSchedule), nil
 	}
 	if policy.DailyGuestCap == nil {
 		return pending(dto.PendingReasonDailyCap), nil

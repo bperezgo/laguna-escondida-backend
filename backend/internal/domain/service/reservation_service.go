@@ -197,11 +197,12 @@ func (s *ReservationService) decide(ctx context.Context, req *dto.CreateReservat
 	if err != nil {
 		return reservation.Decision{}, fmt.Errorf("%w: read reservation settings: %w", domainError.ErrReservationOperation, err)
 	}
-	loc := time.UTC
-	if view.Reservations.AutoConfirmEnabled {
-		if loc, err = time.LoadLocation(view.Timezone); err != nil {
-			return reservation.Decision{}, fmt.Errorf("%w: load organization timezone %q: %w", domainError.ErrReservationOperation, view.Timezone, err)
-		}
+	loc, err := time.LoadLocation(view.Timezone)
+	if err != nil {
+		return reservation.Decision{}, fmt.Errorf("%w: load organization timezone %q: %w", domainError.ErrReservationOperation, view.Timezone, err)
+	}
+	if err := reservation.CheckSchedule(view.Reservations.Schedule, req, now, loc); err != nil {
+		return reservation.Decision{}, err
 	}
 	return reservation.Decide(view.Reservations, req, now, loc, func(dayStart, dayEnd time.Time) (int, error) {
 		guests, countErr := s.reservations.LockDayAndCountGuests(ctx, dayStart, dayEnd)
@@ -412,6 +413,15 @@ func (s *ReservationService) location(ctx context.Context) (*time.Location, erro
 		return nil, fmt.Errorf("%w: load organization timezone %q: %w", domainError.ErrReservationOperation, view.Timezone, err)
 	}
 	return loc, nil
+}
+
+// Hours is the schedule the agent may book into, in the organization's timezone.
+func (s *ReservationService) Hours(ctx context.Context) (*dto.ReservationHours, error) {
+	view, err := s.settings.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read reservation hours: %w", domainError.ErrReservationOperation, err)
+	}
+	return &dto.ReservationHours{Timezone: view.Timezone, Schedule: reservation.NormalizeSettings(view.Reservations).Schedule}, nil
 }
 
 func guestPhone(r *dto.Reservation) string {
