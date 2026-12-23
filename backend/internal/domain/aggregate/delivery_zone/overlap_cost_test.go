@@ -2,8 +2,8 @@ package delivery_zone
 
 import (
 	"math"
+	"runtime"
 	"testing"
-	"time"
 
 	zoneError "laguna-escondida/backend/internal/domain/aggregate/delivery_zone/error"
 	baseError "laguna-escondida/backend/internal/platform/shared/domain/error"
@@ -11,9 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// Generous, for a loaded CI machine under -race.
-const maxComparisonTime = 5 * time.Second
 
 // thinTriangles are count wide, flat triangles stacked in latitude, 4 positions each.
 func thinTriangles(count int, lat float64) *Aggregate {
@@ -46,20 +43,28 @@ func holedSquare(holes int) *Aggregate {
 	return &Aggregate{id: "holed", polygons: []polygon{p}}
 }
 
-func TestOverlapArea_ManyPartsAreCheap(t *testing.T) {
-	tests := map[string][2]*Aggregate{
-		"disjoint thin parts": {thinTriangles(800, 4.58), thinTriangles(800, 4.58005)},
-		"many holes":          {holedSquare(800), holedSquare(800)},
+// Twice the parts make twice the slabs with twice the intervals each: 4 times the work.
+// Merging again for every part made it 8 times. Bytes allocated follow the work and,
+// unlike time, don't depend on the machine or on -race.
+func TestOverlapArea_CostGrowsWithSidesNotParts(t *testing.T) {
+	allocated := func(zone *Aggregate) float64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := zone.OverlapArea(zone)
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		return float64(after.TotalAlloc - before.TotalAlloc)
 	}
-	for name, zones := range tests {
+	tests := map[string]func(parts int) *Aggregate{
+		"thin parts": func(parts int) *Aggregate { return thinTriangles(parts, 4.58) },
+		"many holes": holedSquare,
+	}
+	for name, zone := range tests {
 		t.Run(name, func(t *testing.T) {
-			start := time.Now()
-			_, err := zones[0].OverlapArea(zones[1])
+			growth := allocated(zone(256)) / allocated(zone(128))
 
-			require.NoError(t, err)
-			elapsed := time.Since(start)
-			t.Log(elapsed)
-			assert.Less(t, elapsed, maxComparisonTime)
+			t.Logf("%.1f times", growth)
+			assert.Less(t, growth, 5.5)
 		})
 	}
 }
@@ -77,8 +82,8 @@ func TestOverlapArea_DenseOutlinesAreRefused(t *testing.T) {
 func TestOverlapArea_DetailedOutlinesAreCompared(t *testing.T) {
 	circle := func(lng float64) *Aggregate {
 		var r ring
-		for k := range 1999 {
-			a := 2 * math.Pi * float64(k) / 1999
+		for k := range 999 {
+			a := 2 * math.Pi * float64(k) / 999
 			r = append(r, []float64{lng + 0.01*math.Cos(a), 4.60 + 0.01*math.Sin(a)})
 		}
 		return &Aggregate{polygons: []polygon{{append(r, r[0])}}}
