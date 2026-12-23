@@ -1651,6 +1651,16 @@ curl -X GET "$BASE_URL/invoices/export?created_at_start=2024-01-01T00:00:00Z&cre
 
 ---
 
+## Support Documents (cloud only)
+
+See [support documents](../api/support-documents.md).
+
+### Previous Providers, Most Recently Used First
+
+```bash
+curl -X GET "$BASE_URL/support-documents/providers" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
 ## Invoice Notes (cloud only)
 
 Credit notes, debit notes and voids on an accepted electronic invoice. `id` is a UUID the client generates once per note; repeating a request with the same `id` returns the stored note. See [invoice notes](../api/invoice-notes.md).

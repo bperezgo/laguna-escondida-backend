@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"laguna-escondida/backend/internal/domain/aggregate/support_document"
@@ -272,6 +274,42 @@ func (r *SupportDocumentRepository) FindAllByCriteria(ctx context.Context, crite
 	}
 
 	return items, nil
+}
+
+// A provider is one document type plus its number without punctuation.
+const providerNumberKey = `regexp_replace(provider_document_number, '[.[:space:]-]', '', 'g')`
+
+func (r *SupportDocumentRepository) FindProviders(ctx context.Context) ([]dto.Provider, error) {
+	db, err := postgres.TenantDB(ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	var docs []supportDocumentModel
+	if err := db.Model(&supportDocumentModel{}).
+		Select("DISTINCT ON (provider_document_type, " + providerNumberKey + ") " +
+			"id, provider_document_number, provider_document_type, provider_name, provider_email, created_at").
+		Where("deleted_at IS NULL").
+		Order("provider_document_type, " + providerNumberKey + ", created_at DESC, id DESC").
+		Find(&docs).Error; err != nil {
+		return nil, err
+	}
+
+	// DISTINCT ON fixes the SQL order, so most recent first is applied here.
+	slices.SortFunc(docs, func(a, b supportDocumentModel) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
+	})
+
+	providers := make([]dto.Provider, len(docs))
+	for i, doc := range docs {
+		providers[i] = dto.Provider{
+			DocumentNumber: doc.ProviderDocumentNumber,
+			DocumentType:   dto.DocumentType(doc.ProviderDocumentType),
+			Name:           doc.ProviderName,
+			Email:          doc.ProviderEmail,
+		}
+	}
+
+	return providers, nil
 }
 
 func (r *SupportDocumentRepository) FindByNullDocumentURL(ctx context.Context) ([]*dto.SupportDocumentWithTascode, error) {

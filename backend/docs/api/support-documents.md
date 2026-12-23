@@ -11,6 +11,7 @@ Support documents are Colombian tax documents for purchases from informal suppli
 | POST   | `/api/support-documents`                              | Create a support document            |
 | GET    | `/api/support-documents`                              | List support documents               |
 | GET    | `/api/support-documents/export`                       | Export support documents to CSV      |
+| GET    | `/api/support-documents/providers`                    | List previously used providers       |
 | POST   | `/api/support-documents/update-missing-document-urls` | Update missing document URLs (admin) |
 
 ---
@@ -32,8 +33,9 @@ Creates a new support document and submits it to the electronic invoicing system
 | provider.name          | string | Yes      | Provider name                          |
 | provider.email         | string | Yes      | Provider email                         |
 | items                  | array  | Yes      | List of items                          |
-| items[].product_id     | string | Yes      | Product UUID                           |
 | items[].quantity       | int    | Yes      | Quantity                               |
+| items[].description    | string | Yes      | Description, at least 5 characters     |
+| items[].price          | decimal | Yes     | Unit price                             |
 
 **Payment Code Values:**
 
@@ -57,8 +59,9 @@ Creates a new support document and submits it to the electronic invoicing system
   },
   "items": [
     {
-      "product_id": "550e8400-e29b-41d4-a716-446655440000",
-      "quantity": 5
+      "quantity": 5,
+      "description": "Leña para cocina",
+      "price": 10000
     }
   ]
 }
@@ -156,6 +159,49 @@ Exports support documents as a CSV file.
 
 Returns a CSV file with headers:
 `Fecha de Creacion, CUDS, Tascode, Proveedor NIT, Proveedor Nombre, Total, Descuento, VAT, ICO, Propina, URL Documento, URL PDF, URL XML`
+
+---
+
+## List Previous Providers
+
+`GET /api/support-documents/providers`
+
+Returns the providers used in the organization's support documents, most recently used first. Deleted documents don't count. It takes no parameters and isn't paginated.
+
+**Permission:** `support-documents:create`
+
+Each provider appears once, with the data exactly as written on their latest document. A provider is identified by document type plus document number, ignoring dots, spaces and dashes: `1.020.304` and `1020304` are the same provider, while a NIT with its check digit and without it are two.
+
+### Example Response (200 OK)
+
+`providers` is `[]` when there are no previous documents, never `null`. Each entry has the shape of `provider` in the create request.
+
+```json
+{
+  "providers": [
+    {
+      "id": "1020304",
+      "document_type": "CC",
+      "name": "Ana Ruiz",
+      "email": "ana@example.com"
+    }
+  ]
+}
+```
+
+### Error Responses
+
+**401 Unauthorized** - Missing or invalid token
+
+**403 Forbidden** - The role lacks `support-documents:create`, or the plan doesn't include e-invoicing
+
+**500 Internal Server Error**
+
+```json
+{
+  "error": "Failed to list support document providers"
+}
+```
 
 ---
 

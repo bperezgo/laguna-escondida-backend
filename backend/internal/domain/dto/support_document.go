@@ -90,6 +90,10 @@ type ListSupportDocumentsResponse struct {
 	TotalPages       int                       `json:"total_pages"`
 }
 
+type SupportDocumentProvidersResponse struct {
+	Providers []Provider `json:"providers"`
+}
+
 type ExportSupportDocumentsRequest struct {
 	CreatedAtStart         *time.Time `json:"created_at_start" validate:"omitempty"`
 	CreatedAtEnd           *time.Time `json:"created_at_end" validate:"omitempty"`

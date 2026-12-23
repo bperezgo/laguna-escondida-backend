@@ -187,6 +187,7 @@ GET /api/suppliers/:id/purchase-entries laguna-escondida/backend/internal/platfo
 GET /api/support-documents laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).ListSupportDocumentsHandler-fm
 POST /api/support-documents laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).CreateSupportDocumentHandler-fm
 GET /api/support-documents/export laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).ExportSupportDocumentsCSVHandler-fm
+GET /api/support-documents/providers laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).ListSupportDocumentProvidersHandler-fm
 POST /api/support-documents/update-missing-document-urls laguna-escondida/backend/internal/platform/handler.(*SupportDocumentHandler).UpdateMissingSupportDocumentURLsHandler-fm
 GET /api/sync/product-photos/:photo_key laguna-escondida/backend/internal/platform/handler.(*ProductPhotoHandler).NodeThumbHandler-fm
 GET /api/sync/pull laguna-escondida/backend/internal/platform/handler.(*SyncHandler).PullHandler-fm

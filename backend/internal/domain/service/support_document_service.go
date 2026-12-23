@@ -86,6 +86,18 @@ func (s *SupportDocumentService) ListSupportDocuments(ctx context.Context, req *
 	}, nil
 }
 
+func (s *SupportDocumentService) ListProviders(ctx context.Context) (*dto.SupportDocumentProvidersResponse, error) {
+	providers, err := s.supportDocRepo.FindProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if providers == nil {
+		providers = []dto.Provider{}
+	}
+
+	return &dto.SupportDocumentProvidersResponse{Providers: providers}, nil
+}
+
 func (s *SupportDocumentService) UpdateMissingDocumentURLs(ctx context.Context) (*dto.UpdateDocumentURLsResponse, error) {
 	// Fail before any provider call: every upload is stored under the organization.
 	if _, err := tenant.RequireOrg(ctx); err != nil {

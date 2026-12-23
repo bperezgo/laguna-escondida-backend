@@ -15,6 +15,10 @@ export interface Provider {
   email: string;
 }
 
+export interface SupportDocumentProvidersResponse {
+  providers: Provider[];
+}
+
 export interface SupportDocumentItem {
   quantity: number;
   description: string;

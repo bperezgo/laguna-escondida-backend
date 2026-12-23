@@ -107,6 +107,7 @@ func registerCloudRoutes(router *gin.Engine, adminAPIKey string, jwtService *ser
 	router.POST("/api/support-documents", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsCreate), h.supportDocument.CreateSupportDocumentHandler)
 	router.GET("/api/support-documents", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsRead), h.supportDocument.ListSupportDocumentsHandler)
 	router.GET("/api/support-documents/export", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsExport), h.supportDocument.ExportSupportDocumentsCSVHandler)
+	router.GET("/api/support-documents/providers", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.SupportDocumentsCreate), h.supportDocument.ListSupportDocumentProvidersHandler)
 
 	// Invoice note routes: the credit and debit notes that correct an electronic invoice
 	router.GET("/api/invoice-notes", handler.JWTAuthMiddleware(jwtService), handler.RequirePermission(permissions.InvoiceNotesRead), h.invoiceNote.ListNotesHandler)

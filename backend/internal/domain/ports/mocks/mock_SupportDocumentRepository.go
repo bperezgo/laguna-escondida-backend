@@ -254,6 +254,64 @@ func (_c *MockSupportDocumentRepository_FindByNullDocumentURL_Call) RunAndReturn
 	return _c
 }
 
+// FindProviders provides a mock function with given fields: ctx
+func (_m *MockSupportDocumentRepository) FindProviders(ctx context.Context) ([]dto.Provider, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindProviders")
+	}
+
+	var r0 []dto.Provider
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) ([]dto.Provider, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) []dto.Provider); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]dto.Provider)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockSupportDocumentRepository_FindProviders_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindProviders'
+type MockSupportDocumentRepository_FindProviders_Call struct {
+	*mock.Call
+}
+
+// FindProviders is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockSupportDocumentRepository_Expecter) FindProviders(ctx interface{}) *MockSupportDocumentRepository_FindProviders_Call {
+	return &MockSupportDocumentRepository_FindProviders_Call{Call: _e.mock.On("FindProviders", ctx)}
+}
+
+func (_c *MockSupportDocumentRepository_FindProviders_Call) Run(run func(ctx context.Context)) *MockSupportDocumentRepository_FindProviders_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockSupportDocumentRepository_FindProviders_Call) Return(_a0 []dto.Provider, _a1 error) *MockSupportDocumentRepository_FindProviders_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockSupportDocumentRepository_FindProviders_Call) RunAndReturn(run func(context.Context) ([]dto.Provider, error)) *MockSupportDocumentRepository_FindProviders_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UpdateDocumentURL provides a mock function with given fields: ctx, docID, documentURL
 func (_m *MockSupportDocumentRepository) UpdateDocumentURL(ctx context.Context, docID string, documentURL string) error {
 	ret := _m.Called(ctx, docID, documentURL)
