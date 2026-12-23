@@ -54,23 +54,23 @@ The backend does not compile between 1.1 and 1.5. Do the whole section in one se
 
 In a shared checkout, §1's unfinished Go code would trip the Stop hook of this section's session.
 
-- [ ] 3.1 Create `frontend/lib/deliveryZones/overlap.test.ts` and `frontend/lib/deliveryZones/borderTrace.test.ts`, and add two tests to `frontend/lib/deliveryZones/geojson.test.ts`. Verify: `pnpm test` fails because `overlap.ts`, `borderTrace.ts` and the new `geojson.ts` functions do not exist.
+- [x] 3.1 Create `frontend/lib/deliveryZones/overlap.test.ts` and `frontend/lib/deliveryZones/borderTrace.test.ts`, and add two tests to `frontend/lib/deliveryZones/geojson.test.ts`. Verify: `pnpm test` fails because `overlap.ts`, `borderTrace.ts` and the new `geojson.ts` functions do not exist.
   - `overlap.test.ts`, against Centro without the hole, areas within 1 m²: Half 9881781, Este 0, slivers about 62 and 618; a box filling the hole of Centro with the hole is 0; Marinilla and its neighbor are 0; the trapezoids of Half cover lng -74.08..-74.06 and lat 4.58..4.62; the two combs return `null`; `findOverlaps` ignores inactive zones and the edited zone; `overlapBlocksSave` is true for a new, a redrawn and an activated overlapping zone, and false for an unchanged active zone, an inactive draft and no overlaps.
   - `borderTrace.test.ts`, on Marinilla: pins 18 and 25 give the 8 pins between them with identical coordinates; picking them in reverse gives the same pins reversed; `switchSide` gives the 37 pins of the other way, a second `switchSide` returns to the 8, and it does nothing once a corner exists; pins 41 and 1 give a path through the ring's first position; closing 18 to 25 with corners `[-75.318,6.171]` and `[-75.318,6.1815]` gives Marinilla's neighbor.
   - `borderTrace.test.ts`, shared pins, with Centro and Este: `borderPins` gives 6 pins, the two on lng -74.06 with two rings each; from `[-74.10,4.58]` (Centro only) to the shared `[-74.06,4.58]` is accepted; between the two shared pins there are three sides, the direct one first, then Centro's, then Este's.
   - `borderTrace.test.ts`, errors: a pin of another zone, and one of Centro's hole after one of its outer ring, give the "otro borde" text; the same pin twice gives its text; closing without corners, and with the first pin as the only corner, give `Agrega al menos una esquina.`; a self-crossing shape gives its text; a corner equal to the previous position is ignored; `undoCorner` removes the last corner; during `corners`, `pickPin` adds the pin's exact position as a corner.
   - `geojson.test.ts`: "reports a boundary over 2000 positions" (the 2000 circle gives `null`, the 2001 one gives the D8 text, and `parseBoundary` still accepts it); "tells whether a boundary changed" (no original, same boundary, moved pin).
-- [ ] 3.2 Add `MAX_BOUNDARY_POSITIONS`, `boundarySizeError` and `boundaryChanged` to `frontend/lib/deliveryZones/geojson.ts`. Verify: the `geojson.test.ts` cases pass in `pnpm test`.
-- [ ] 3.3 Create `frontend/lib/deliveryZones/overlap.ts`. Verify: the `overlap.test.ts` cases pass in `pnpm test`.
-- [ ] 3.4 Create `frontend/lib/deliveryZones/borderTrace.ts`. Verify: `pnpm test`, `pnpm lint` and `pnpm exec tsc --noEmit` pass.
+- [x] 3.2 Add `MAX_BOUNDARY_POSITIONS`, `boundarySizeError` and `boundaryChanged` to `frontend/lib/deliveryZones/geojson.ts`. Verify: the `geojson.test.ts` cases pass in `pnpm test`.
+- [x] 3.3 Create `frontend/lib/deliveryZones/overlap.ts`. Verify: the `overlap.test.ts` cases pass in `pnpm test`.
+- [x] 3.4 Create `frontend/lib/deliveryZones/borderTrace.ts`. Verify: `pnpm test`, `pnpm lint` and `pnpm exec tsc --noEmit` pass.
 
 ## 4. Map editor
 
 The rules behind the screen are tested in §3. This section wires them, so its tasks check types and lint, and 4.4 checks the behavior.
 
-- [ ] 4.1 In `frontend/components/delivery-zones/ZoneMap.tsx`, set `snapIgnore: false` on the read-only zones, emit with `toGeoJSON(false)`, and add the `overlaps` layer group. Pass `overlaps` from `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
-- [ ] 4.2 Add the overlap notice, `sizeError` and `saveBlocked` to `frontend/components/delivery-zones/ZoneEditor.tsx` and `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`, send the boundary on update only when it changed, and show the Spanish text for `DELIVERY_ZONE_OVERLAP` on save and on toggle. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
-- [ ] 4.3 Add the border trace to `ZoneMap.tsx`, `ZoneEditor.tsx` and `DeliveryZonesPageClient.tsx` (same folder) as in design D6 and §4. Verify: `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test` and `pnpm build` pass.
+- [x] 4.1 In `frontend/components/delivery-zones/ZoneMap.tsx`, set `snapIgnore: false` on the read-only zones, emit with `toGeoJSON(false)`, and add the `overlaps` layer group. Pass `overlaps` from `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
+- [x] 4.2 Add the overlap notice, `sizeError` and `saveBlocked` to `frontend/components/delivery-zones/ZoneEditor.tsx` and `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`, send the boundary on update only when it changed, and show the Spanish text for `DELIVERY_ZONE_OVERLAP` on save and on toggle. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
+- [x] 4.3 Add the border trace to `ZoneMap.tsx`, `ZoneEditor.tsx` and `DeliveryZonesPageClient.tsx` (same folder) as in design D6 and §4. Verify: `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test` and `pnpm build` pass.
 - [ ] 4.4 Check the editor by hand in a browser.
   - Backend: `ADMIN_API_KEY=test-admin-key make sync-up` from `backend/` (cloud on `http://localhost:8080`). The migrations create the organization `laguna-escondida`, on the `full` plan.
   - Admin user: `POST http://localhost:8080/api/users` with header `X-API-Key: test-admin-key` and body `{"organization":"laguna-escondida","username":"zonas","name":"Zonas","email":"zonas@example.com","password":"securepassword123","role_ids":[2]}`.

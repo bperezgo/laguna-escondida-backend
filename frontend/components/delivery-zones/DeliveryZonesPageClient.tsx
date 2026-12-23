@@ -1,10 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import type { DeliveryZone } from "@/types/deliveryZone";
+import type { DeliveryZone, Position } from "@/types/deliveryZone";
+import { ApiError } from "@/lib/api/config";
 import { deliveryZonesApi } from "@/lib/api/deliveryZones";
-import { describeBoundary, geojsonIoUrl } from "@/lib/deliveryZones/geojson";
+import {
+  addCorner,
+  closeTrace,
+  pickPin,
+  switchSide,
+  undoCorner,
+  type BorderPin,
+  type BorderTrace,
+} from "@/lib/deliveryZones/borderTrace";
+import {
+  boundaryChanged,
+  boundarySizeError,
+  describeBoundary,
+  geojsonIoUrl,
+} from "@/lib/deliveryZones/geojson";
+import { findOverlaps, overlapBlocksSave } from "@/lib/deliveryZones/overlap";
 import {
   DEFAULT_ICO_PERCENT,
   deliveryFeeLabel,
@@ -60,6 +76,13 @@ function feeLabel(fee: string | undefined): string {
   return deliveryFeeLabel(fee, formatMoney);
 }
 
+function zoneErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.body.code === "DELIVERY_ZONE_OVERLAP") {
+    return "La zona se cruza con otra zona activa. Corrige el área antes de activarla.";
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 export default function DeliveryZonesPageClient({
   initialZones,
   loadError,
@@ -73,15 +96,63 @@ export default function DeliveryZonesPageClient({
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [trace, setTrace] = useState<BorderTrace | null>(null);
+  const [traceError, setTraceError] = useState("");
   const [checkedPoint, setCheckedPoint] = useState<CheckedPoint | null>(null);
   const [checkLat, setCheckLat] = useState("");
   const [checkLng, setCheckLng] = useState("");
+
+  const draftZoneId = draft?.zoneId ?? null;
+  const draftBoundary = draft?.boundary ?? null;
+  const overlaps = useMemo(
+    () => (draftBoundary ? findOverlaps(zones, draftZoneId, draftBoundary) : []),
+    [zones, draftZoneId, draftBoundary],
+  );
+  const originalZone = zones.find((z) => z.id === draftZoneId) ?? null;
+  const sizeError =
+    draftBoundary && boundaryChanged(originalZone, draftBoundary)
+      ? (boundarySizeError(draftBoundary) ?? "")
+      : "";
+  const saveBlocked =
+    draft?.boundary != null &&
+    (sizeError !== "" ||
+      overlapBlocksSave(originalZone, draft.boundary, draft.active, overlaps));
 
   const reload = async () => {
     setZones(await deliveryZonesApi.getAll());
   };
 
+  const updateTrace = (next: BorderTrace | null) => {
+    setTrace(next);
+    setTraceError("");
+  };
+
+  const handleTracePin = (pin: BorderPin) => {
+    if (!trace) return;
+    const result = pickPin(trace, pin, zones);
+    if (result.ok) updateTrace(result.trace);
+    else setTraceError(result.error);
+  };
+
+  const handleTracePoint = (position: Position) => {
+    if (trace?.step === "corners") updateTrace(addCorner(trace, position));
+  };
+
+  const handleTraceClose = () => {
+    if (!trace) return;
+    const result = closeTrace(trace);
+    if (!result.ok) {
+      setTraceError(result.error);
+      return;
+    }
+    setDraft(
+      (d) => d && { ...d, boundary: result.boundary, revision: d.revision + 1 },
+    );
+    updateTrace(null);
+  };
+
   const startCreate = () => {
+    updateTrace(null);
     setError("");
     setSelectedZoneId(null);
     setCheckedPoint(null);
@@ -97,6 +168,7 @@ export default function DeliveryZonesPageClient({
   };
 
   const startEdit = (zone: DeliveryZone) => {
+    updateTrace(null);
     setError("");
     setSelectedZoneId(zone.id);
     setCheckedPoint(null);
@@ -116,21 +188,25 @@ export default function DeliveryZonesPageClient({
     try {
       setSaving(true);
       setError("");
-      const body = {
+      const { boundary } = draft;
+      const fields = {
         name: draft.name.trim(),
-        boundary: draft.boundary,
         active: draft.active,
         delivery_fee: deliveryFee,
         delivery_fee_ico_rate: icoRate,
       };
       const saved = draft.zoneId
-        ? await deliveryZonesApi.update(draft.zoneId, body)
-        : await deliveryZonesApi.create(body);
+        ? await deliveryZonesApi.update(
+            draft.zoneId,
+            boundaryChanged(originalZone, boundary) ? { ...fields, boundary } : fields,
+          )
+        : await deliveryZonesApi.create({ ...fields, boundary });
       await reload();
       setDraft(null);
+      updateTrace(null);
       setSelectedZoneId(saved.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al guardar la zona");
+      setError(zoneErrorMessage(err, "Error al guardar la zona"));
     } finally {
       setSaving(false);
     }
@@ -142,7 +218,7 @@ export default function DeliveryZonesPageClient({
       await deliveryZonesApi.update(zone.id, { active: !zone.active });
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al actualizar la zona");
+      setError(zoneErrorMessage(err, "Error al actualizar la zona"));
     }
   };
 
@@ -300,8 +376,22 @@ export default function DeliveryZonesPageClient({
                   setDraft((d) => d && { ...d, boundary, revision: d.revision + 1 })
                 }
                 onSave={handleSave}
-                onCancel={() => setDraft(null)}
+                onCancel={() => {
+                  setDraft(null);
+                  updateTrace(null);
+                }}
                 isSaving={saving}
+                overlaps={overlaps}
+                sizeError={sizeError}
+                saveBlocked={saveBlocked}
+                trace={trace}
+                traceError={traceError}
+                canTrace={zones.length > 0}
+                onTraceStart={() => updateTrace({ step: "start" })}
+                onTraceSwitchSide={() => trace && updateTrace(switchSide(trace))}
+                onTraceUndo={() => trace && updateTrace(undoCorner(trace))}
+                onTraceClose={handleTraceClose}
+                onTraceCancel={() => updateTrace(null)}
               />
             ) : (
               <>
@@ -402,6 +492,10 @@ export default function DeliveryZonesPageClient({
               onBoundaryChange={(boundary) => setDraft((d) => d && { ...d, boundary })}
               checkedPoint={checkedPoint}
               onMapClick={checkPoint}
+              overlaps={overlaps}
+              trace={trace}
+              onTracePin={handleTracePin}
+              onTracePoint={handleTracePoint}
             />
           </div>
         </div>
