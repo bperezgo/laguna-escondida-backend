@@ -5,8 +5,10 @@ import {
   parseBoundary,
   describeBoundary,
   geojsonIoUrl,
+  boundaryChanged,
+  boundarySizeError,
 } from "./geojson.ts";
-import type { Position, ZoneBoundary } from "@/types/deliveryZone";
+import type { DeliveryZone, Position, ZoneBoundary } from "@/types/deliveryZone";
 
 const square: Position[] = [
   [-74.1, 4.58],
@@ -110,4 +112,34 @@ test("geojson.io URL carries the zones in the fragment", () => {
   assert.equal(collection.features[0].properties.name, "Centro");
   assert.equal(collection.features[0].properties.active, false);
   assert.deepEqual(collection.features[0].geometry.coordinates, [square]);
+});
+
+test("reports a boundary over 2000 positions", () => {
+  const circle = (n: number): ZoneBoundary => {
+    const ring: Position[] = [];
+    for (let k = 0; k <= n - 2; k++) {
+      const a = (2 * Math.PI * k) / (n - 1);
+      ring.push([-74.3 + 0.01 * Math.cos(a), 4.6 + 0.01 * Math.sin(a)]);
+    }
+    ring.push(ring[0]);
+    return { type: "Polygon", coordinates: [ring] };
+  };
+  assert.equal(boundarySizeError(circle(2000)), null);
+  assert.equal(
+    boundarySizeError(circle(2001)),
+    "La zona tiene demasiados puntos (máximo 2000)",
+  );
+  assert.equal(parseBoundary(circle(2001)).ok, true);
+});
+
+test("tells whether a boundary changed", () => {
+  const boundary: ZoneBoundary = { type: "Polygon", coordinates: [square] };
+  const original = { boundary } as DeliveryZone;
+  const moved: ZoneBoundary = {
+    type: "Polygon",
+    coordinates: [[square[0], [-74.05, 4.58], ...square.slice(2)]],
+  };
+  assert.equal(boundaryChanged(null, boundary), true);
+  assert.equal(boundaryChanged(original, structuredClone(boundary)), false);
+  assert.equal(boundaryChanged(original, moved), true);
 });
