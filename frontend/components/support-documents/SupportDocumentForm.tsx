@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import type {
   CreateSupportDocumentRequest,
+  Provider,
   SupportDocumentPaymentCode,
   ProviderDocumentType,
 } from "@/types/support-document";
 import { Modal, Input, Select, Button, Table } from "@/components/ui";
+import { supportDocumentsApi } from "@/lib/api/support-documents";
 import { formatNumber } from "@/lib/format";
+import ProviderPickerInput from "./ProviderPickerInput";
 
 interface SupportDocumentFormProps {
   onSubmit: (data: CreateSupportDocumentRequest) => Promise<void>;
@@ -63,6 +66,24 @@ export default function SupportDocumentForm({
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providersFailed, setProvidersFailed] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    supportDocumentsApi
+      .getProviders()
+      .then((response) => {
+        if (!ignore) setProviders(response.providers);
+      })
+      .catch((error) => {
+        console.error("Error loading previous providers:", error);
+        if (!ignore) setProvidersFailed(true);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const purchaseSummary = useMemo(() => {
     const totalItems = formData.items.length;
@@ -187,6 +208,23 @@ export default function SupportDocumentForm({
         return newErrors;
       });
     }
+  };
+
+  const handleSelectProvider = (provider: Provider) => {
+    setFormData((prev) => ({
+      ...prev,
+      provider: {
+        id: provider.id,
+        document_type: provider.document_type,
+        name: provider.name,
+        email: provider.email,
+      },
+    }));
+    setErrors((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).filter(([field]) => !field.startsWith("provider."))
+      )
+    );
   };
 
   const addItem = () => {
@@ -323,11 +361,13 @@ export default function SupportDocumentForm({
                 gap: "1rem",
               }}
             >
-              <Input
+              <ProviderPickerInput
                 label="Número de Documento *"
-                type="text"
+                field="id"
                 value={formData.provider.id}
-                onChange={(e) => handleChange("provider.id", e.target.value)}
+                providers={providers}
+                onChange={(value) => handleChange("provider.id", value)}
+                onSelect={handleSelectProvider}
                 error={errors["provider.id"]}
                 placeholder="Ingresa el NIT o CC del proveedor"
               />
@@ -357,12 +397,19 @@ export default function SupportDocumentForm({
                 gap: "1rem",
               }}
             >
-              <Input
+              <ProviderPickerInput
                 label="Nombre *"
-                type="text"
+                field="name"
                 value={formData.provider.name}
-                onChange={(e) => handleChange("provider.name", e.target.value)}
+                providers={providers}
+                onChange={(value) => handleChange("provider.name", value)}
+                onSelect={handleSelectProvider}
                 error={errors["provider.name"]}
+                helper={
+                  providersFailed
+                    ? "No se pudieron cargar los proveedores anteriores. Escribe los datos."
+                    : undefined
+                }
                 placeholder="Ingresa el nombre del proveedor"
               />
 

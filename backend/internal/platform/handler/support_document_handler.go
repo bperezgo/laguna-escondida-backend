@@ -106,6 +106,17 @@ func (h *SupportDocumentHandler) ListSupportDocumentsHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+func (h *SupportDocumentHandler) ListSupportDocumentProvidersHandler(c *gin.Context) {
+	response, err := h.supportDocumentService.ListProviders(c.Request.Context())
+	if err != nil {
+		log.Printf("Error listing support document providers: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list support document providers"})
+		return
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
 func (h *SupportDocumentHandler) ExportSupportDocumentsCSVHandler(c *gin.Context) {
 	var req dto.ExportSupportDocumentsRequest
 

@@ -3,6 +3,7 @@ import type {
   CreateSupportDocumentRequest,
   SupportDocumentFilters,
   SupportDocumentListResponse,
+  SupportDocumentProvidersResponse,
 } from "@/types/support-document";
 
 export const supportDocumentsApi = {
@@ -33,6 +34,12 @@ export const supportDocumentsApi = {
       : "/support-documents";
 
     return apiRequest<SupportDocumentListResponse>(endpoint, {
+      method: "GET",
+    });
+  },
+
+  async getProviders(): Promise<SupportDocumentProvidersResponse> {
+    return apiRequest<SupportDocumentProvidersResponse>("/support-documents/providers", {
       method: "GET",
     });
   },

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -173,6 +174,50 @@ func TestListSupportDocuments_WithProviderFilter(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, result.SupportDocuments, 0)
+}
+
+// ==================== ListProviders Tests ====================
+
+func TestSupportDocumentService_ListProviders_Success(t *testing.T) {
+	ctx := tenant.WithOrg(context.Background(), "org-123")
+	svc, _, mockSupportDocRepo, _ := createTestSupportDocumentService(t)
+
+	providers := []dto.Provider{
+		{DocumentNumber: "79555111", DocumentType: dto.DocumentTypeNationalIdentificationNumber, Name: "Luis Gómez", Email: "luis@example.com"},
+		createTestProvider(),
+	}
+	mockSupportDocRepo.On("FindProviders", ctx).Return(providers, nil)
+
+	result, err := svc.ListProviders(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, providers, result.Providers)
+}
+
+func TestSupportDocumentService_ListProviders_Empty(t *testing.T) {
+	ctx := tenant.WithOrg(context.Background(), "org-123")
+	svc, _, mockSupportDocRepo, _ := createTestSupportDocumentService(t)
+
+	mockSupportDocRepo.On("FindProviders", ctx).Return(nil, nil)
+
+	result, err := svc.ListProviders(ctx)
+
+	require.NoError(t, err)
+	assert.NotNil(t, result.Providers)
+	assert.Empty(t, result.Providers)
+}
+
+func TestSupportDocumentService_ListProviders_RepositoryError(t *testing.T) {
+	ctx := tenant.WithOrg(context.Background(), "org-123")
+	svc, _, mockSupportDocRepo, _ := createTestSupportDocumentService(t)
+
+	repoErr := errors.New("connection refused")
+	mockSupportDocRepo.On("FindProviders", ctx).Return(nil, repoErr)
+
+	result, err := svc.ListProviders(ctx)
+
+	require.ErrorIs(t, err, repoErr)
+	assert.Nil(t, result)
 }
 
 // ==================== ExportSupportDocumentsCSV Tests ====================
