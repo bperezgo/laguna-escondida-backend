@@ -186,10 +186,17 @@ func TestDeliveryZoneService_Overlap_Update(t *testing.T) {
 				repo.EXPECT().Update(mock.Anything, mock.Anything).Return(nil).Once()
 			}
 
-			_, err := svc.Update(context.Background(), tt.zone.ID, tt.req)
+			updated, err := svc.Update(context.Background(), tt.zone.ID, tt.req)
 
 			if !tt.refused {
 				require.NoError(t, err)
+				if tt.req.DeliveryFee != nil {
+					assert.Equal(t, *tt.req.DeliveryFee, updated.DeliveryFee.String())
+				}
+				if tt.req.Active != nil {
+					assert.Equal(t, *tt.req.Active, updated.Active)
+				}
+				repo.AssertCalled(t, "Update", mock.Anything, updated)
 				return
 			}
 			requireBaseErrorCode(t, err, zoneError.CodeOverlap)
@@ -249,8 +256,10 @@ func TestDeliveryZoneService_Overlap_Limits(t *testing.T) {
 		repo.EXPECT().Update(mock.Anything, mock.Anything).Return(nil).Once()
 		fee := "5000"
 
-		_, err := svc.Update(context.Background(), "zone-big", &dto.UpdateDeliveryZoneRequest{DeliveryFee: &fee})
+		updated, err := svc.Update(context.Background(), "zone-big", &dto.UpdateDeliveryZoneRequest{DeliveryFee: &fee})
 
 		require.NoError(t, err)
+		assert.Equal(t, fee, updated.DeliveryFee.String())
+		repo.AssertCalled(t, "Update", mock.Anything, updated)
 	})
 }

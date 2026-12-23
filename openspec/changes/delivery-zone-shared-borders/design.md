@@ -38,6 +38,8 @@ Steps, for zones A and B:
    - ring intervals: the y at `m` of every side with one end `> m` and the other not, sorted and paired;
    - polygon = outer ring's intervals minus each hole's; zone = union of its polygons' intervals. This matches `Aggregate.Contains`;
    - shared = intersection of A's and B's intervals; add `(r-l) × total length`.
+   - each step sorts or walks its list once per slab, so a zone of many parts or holes costs no more than one ring with as many sides;
+   - add the sides the line at `m` meets, of both zones, to a running total. Over **10 000 000**, stop with the same "too complex" error. A real zone meets a few sides per slab.
 6. Square meters = area in square degrees × `111320² × cos(radians((y0+y1)/2))`.
 
 Coordinates are used as given (`x` = longitude, `y` = latitude). Zones crossing the 180° meridian are not supported, as today.
@@ -68,7 +70,7 @@ All are `400` through the existing `RespondError`.
 |---|---|---|
 | Overlap | `DELIVERY_ZONE_OVERLAP` | `the zone overlaps the active zone "<name>" by <n> m²; active zones cannot overlap` (`<n>` rounded to an integer) |
 | Over 2000 positions | `DELIVERY_ZONE_INVALID_BOUNDARY` | existing prefix + `at most 2000 positions are allowed` |
-| Over 20 000 breakpoints | `DELIVERY_ZONE_INVALID_BOUNDARY` | existing prefix + `the outline is too complex to compare with the other zones` |
+| Over 20 000 breakpoints, or 10 000 000 sides met | `DELIVERY_ZONE_INVALID_BOUNDARY` | existing prefix + `the outline is too complex to compare with the other zones` |
 | Body over 512 KiB | none | `Invalid request body` (existing) |
 
 The 2000 limit applies only to a boundary arriving in a request. Stored zones are read without it, so an existing larger zone keeps delivering.
@@ -206,7 +208,7 @@ Read against DATA-ISOLATION-AND-LIFECYCLE.md, RESOURCE-EXHAUSTION-AND-AVAILABILI
    - *Attack classes:* missing tenant enforcement, cross-tenant oracle through error messages.
 2. **Work proportional to the boundary's size** (availability).
    - *Lower-trust principal:* an authenticated admin or manager, or an MCP client with such an account. *Input:* a large or zigzagging boundary.
-   - *Control:* body cap in `DeliveryZoneHandler`, 2000 positions in `parseNewBoundary`, 20 000 breakpoints in `OverlapArea`. Permissions are checked before the body is read, by the existing route middleware.
+   - *Control:* body cap in `DeliveryZoneHandler`, 2000 positions in `parseNewBoundary`, 20 000 breakpoints and 10 000 000 sides met in `OverlapArea`. Permissions are checked before the body is read, by the existing route middleware.
    - *Protected resource:* the shared API process and database connections. *If it fails:* one account could hold a CPU core and a connection, slowing every organization.
    - *Residual:* the number of zones per organization is not limited, so total work grows with it. Accepted: it needs an authorized account, and each comparison is bounded.
    - *Attack classes:* algorithmic amplification, unbounded accumulation while holding a lock.
@@ -219,7 +221,7 @@ Read against DATA-ISOLATION-AND-LIFECYCLE.md, RESOURCE-EXHAUSTION-AND-AVAILABILI
 ### Review results (2026-12-22)
 
 1. **Holds.** The lock key and `ListActive` both take the organization from the authenticated context and fail without one. `TestCloud_ZoneOverlapIsPerOrganization` covers it.
-2. **Holds.** `RequirePermission` runs before the handlers read the body, and both handlers cap it. The costliest near-limit pairs tried (2000 positions each) took at most 0.26 s per comparison. The residual on the number of zones stands.
+2. **Holds, after a fix found by the PR verification.** `RequirePermission` runs before the handlers read the body, and both handlers cap it. Zones of about 500 thin parts passed every limit and took 1 to 4 s per comparison, because intervals were merged again for every part. They are now merged once per slab, and D1's cap on sides met refuses outlines that stay dense: 800 parts per zone went from 4 to 6 s to under 0.2 s (`overlap_cost_test.go`). The residual on the number of zones stands.
 3. **Holds, after a fix.** The lock serializes writes (`TestCloud_ZoneOverlapConcurrentCreates`; without the lock it failed 18 of 20 runs). A new zone sent as inactive was stored as active and skipped the check; fixed in `deliveryZoneModel` (Implementation Map §1) and covered by `TestCloud_ZoneOverlapIsRefused`.
 4. **Confirmed and fixed (medium, existed before this change).** A zone name with HTML ran script in the browser of anyone in the organization who opened the map, so a manager could act as an admin. Two places in `ZoneMap.tsx`: the zone tooltip and the "Verificar un punto" label. Both now go through `tooltipText` (`frontend/lib/deliveryZones/tooltip.ts`, tested in `tooltip.test.ts`); reproduced before and checked after in a browser.
 5. **Holds.** Only description text changed; the API enforces the rule.

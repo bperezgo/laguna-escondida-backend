@@ -172,3 +172,19 @@ test("adds and removes corners", () => {
   assert.ok(snapped.step === "corners");
   assert.deepEqual(snapped.corners, [[-74.02, 4.62]]);
 });
+
+test("closes along a border that repeats a pin", () => {
+  const repeated = [centroRing[0], centroRing[1], [-74.06, 4.6], [-74.06, 4.6], ...centroRing.slice(2)] as Position[];
+  const zones = [zone("centro", polygon(repeated))];
+  let trace: BorderTrace = between(zones, [-74.06, 4.58], [-74.06, 4.62]);
+  trace = addCorner(trace, [-74.02, 4.62]);
+  trace = addCorner(trace, [-74.02, 4.58]);
+  const closed = closeTrace(trace);
+  assert.ok(closed.ok, closed.ok ? "" : closed.error);
+  assert.deepEqual(closed.boundary.coordinates[0], [
+    ...repeated.slice(1, 5),
+    [-74.02, 4.62],
+    [-74.02, 4.58],
+    [-74.06, 4.58],
+  ]);
+});

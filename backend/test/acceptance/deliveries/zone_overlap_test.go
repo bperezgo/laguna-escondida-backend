@@ -88,13 +88,17 @@ func TestCloud_ZoneOverlapIsRefused(t *testing.T) {
 
 func TestCloud_ZoneOverlapIsPerOrganization(t *testing.T) {
 	f := newFeeFixture(t)
-	f.createZone("Centro", centroBoundary, nil)
+	centro := f.createZone("Centro", centroBoundary, nil)
+	before := f.zone(centro.ID)
 	other := seedRestaurant(t)
 	manager := f.c.token(other, other.seedUser("Gerente", permissions.RoleManager), permissions.RoleManager)
 
-	status, raw := f.c.post(manager, "/api/delivery-zones", zoneBody("Centro", centroBoundary))
+	status, raw := f.c.post(manager, "/api/delivery-zones", zoneBody("Ajena", centroBoundary))
 
 	assert.Equal(t, http.StatusCreated, status, string(raw))
+	assert.NotContains(t, string(raw), "Centro")
+	assert.NotContains(t, string(raw), centro.ID)
+	assert.Equal(t, []dto.DeliveryZone{before}, f.listZones())
 }
 
 func TestCloud_ZoneOverlapConcurrentCreates(t *testing.T) {
@@ -160,6 +164,7 @@ func TestCloud_ZoneOverlapAgentIsRefused(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, status, string(raw))
 	assert.NotContains(t, string(raw), "Centro")
+	assert.Len(t, f.listZones(), 1)
 }
 
 func requireInvalidBody(t *testing.T, status int, raw []byte) {

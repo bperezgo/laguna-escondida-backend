@@ -116,6 +116,27 @@ test("gives up on outlines that are too complex", () => {
   assert.equal(overlapOf(polygon(horizontalComb()), polygon(verticalComb())), null);
 });
 
+// Mirrors slantedComb in the backend's overlap_cost_test.go.
+function slantedComb(teeth: number, slope: number): ZoneBoundary {
+  const ring: Position[] = [[-74.11, 4.58]];
+  for (let i = 0; i < teeth; i++) {
+    const y = 4.58 + 0.0001 * i;
+    const rise = slope * (1 + i / teeth);
+    ring.push([-74.1, y], [-74.05, y + rise], [-74.05, y + rise + 0.00005], [-74.1, y + 0.00005]);
+  }
+  ring.push([-74.11, 4.58 + 0.0001 * teeth], [-74.11, 4.58]);
+  return polygon(ring);
+}
+
+test("gives up on dense outlines", () => {
+  assert.equal(overlapOf(slantedComb(499, 0), slantedComb(499, 0.0004)), null);
+});
+
+test("holes that overlap each other are subtracted once", () => {
+  const holed = polygon(centroRing, centroHole, box(-74.08, -74.07, 4.595, 4.605));
+  near(area(polygon(box(-74.085, -74.07, 4.595, 4.605)), holed), 0, 1, "overlapping holes");
+});
+
 test("finds only active zones other than the edited one", () => {
   const zones = [
     zone("centro", centro),

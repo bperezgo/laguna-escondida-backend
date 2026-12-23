@@ -13,7 +13,9 @@ const (
 	// Borders reused from a neighbor measure 0; this absorbs coordinates rounded elsewhere.
 	maxOverlapArea        = 100.0
 	maxOverlapBreakpoints = 20000
-	metersPerDegree       = 111320.0
+	// Sides met by the slabs, summed. Real zones stay far below it.
+	maxOverlapWork  = 10_000_000
+	metersPerDegree = 111320.0
 )
 
 type side struct{ p, q []float64 }
@@ -37,12 +39,17 @@ func (a *Aggregate) OverlapArea(other *Aggregate) (float64, error) {
 		return 0, err
 	}
 
-	area := 0.0
+	area, work := 0.0, 0
 	for i := 1; i < len(xs); i++ {
 		l, r := xs[i-1], xs[i]
 		m := (l + r) / 2
+		mine, met := a.intervalsAt(m)
+		theirs, otherMet := other.intervalsAt(m)
+		if work += met + otherMet; work > maxOverlapWork {
+			return 0, errTooComplex()
+		}
 		height := 0.0
-		for _, shared := range intersect(a.intervalsAt(m), other.intervalsAt(m)) {
+		for _, shared := range intersect(mine, theirs) {
 			height += shared[1] - shared[0]
 		}
 		area += (r - l) * height
@@ -95,19 +102,23 @@ func (a *Aggregate) sides() []side {
 	return sides
 }
 
-func (a *Aggregate) intervalsAt(x float64) []interval {
+// intervalsAt also returns how many sides it met.
+func (a *Aggregate) intervalsAt(x float64) ([]interval, int) {
 	var zone []interval
+	met := 0
 	for _, p := range a.polygons {
-		filled := p[0].intervalsAt(x)
+		filled := p[0].appendIntervals(nil, x)
+		var holes []interval
 		for _, hole := range p[1:] {
-			filled = subtract(filled, hole.intervalsAt(x))
+			holes = hole.appendIntervals(holes, x)
 		}
-		zone = union(zone, filled)
+		met += 2 * (len(filled) + len(holes))
+		zone = append(zone, subtract(filled, union(holes))...)
 	}
-	return zone
+	return union(zone), met
 }
 
-func (r ring) intervalsAt(x float64) []interval {
+func (r ring) appendIntervals(intervals []interval, x float64) []interval {
 	var ys []float64
 	for i := 1; i < len(r); i++ {
 		p, q := r[i-1], r[i]
@@ -116,7 +127,6 @@ func (r ring) intervalsAt(x float64) []interval {
 		}
 	}
 	slices.Sort(ys)
-	intervals := make([]interval, 0, len(ys)/2)
 	for i := 1; i < len(ys); i += 2 {
 		intervals = append(intervals, interval{ys[i-1], ys[i]})
 	}
@@ -139,7 +149,7 @@ func breakpoints(sides []side, x0, x1 float64) ([]float64, error) {
 			}
 		}
 		if len(xs) > maxOverlapBreakpoints {
-			return nil, zoneError.NewInvalidBoundaryError("the outline is too complex to compare with the other zones")
+			return nil, errTooComplex()
 		}
 	}
 	slices.Sort(xs)
@@ -161,8 +171,12 @@ func crossingX(a, b side) (float64, bool) {
 	return a.p[0] + t*ax, true
 }
 
-func union(a, b []interval) []interval {
-	all := slices.Concat(a, b)
+func errTooComplex() error {
+	return zoneError.NewInvalidBoundaryError("the outline is too complex to compare with the other zones")
+}
+
+// union sorts and merges in place.
+func union(all []interval) []interval {
 	slices.SortFunc(all, func(x, y interval) int { return cmp.Compare(x[0], y[0]) })
 	merged := all[:0]
 	for _, next := range all {
@@ -175,19 +189,23 @@ func union(a, b []interval) []interval {
 	return merged
 }
 
-// subtract and intersect expect sorted, disjoint intervals.
+// subtract and intersect expect sorted, disjoint intervals and walk both lists once.
 func subtract(from, holes []interval) []interval {
+	if len(holes) == 0 {
+		return from
+	}
 	var left []interval
+	next := 0
 	for _, f := range from {
 		low := f[0]
-		for _, h := range holes {
-			if h[1] <= low || h[0] >= f[1] {
-				continue
+		for next < len(holes) && holes[next][1] <= low {
+			next++
+		}
+		for i := next; i < len(holes) && holes[i][0] < f[1]; i++ {
+			if holes[i][0] > low {
+				left = append(left, interval{low, holes[i][0]})
 			}
-			if h[0] > low {
-				left = append(left, interval{low, h[0]})
-			}
-			low = h[1]
+			low = holes[i][1]
 		}
 		if low < f[1] {
 			left = append(left, interval{low, f[1]})
@@ -198,11 +216,14 @@ func subtract(from, holes []interval) []interval {
 
 func intersect(a, b []interval) []interval {
 	var shared []interval
-	for _, x := range a {
-		for _, y := range b {
-			if low, high := max(x[0], y[0]), min(x[1], y[1]); low < high {
-				shared = append(shared, interval{low, high})
-			}
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		if low, high := max(a[i][0], b[j][0]), min(a[i][1], b[j][1]); low < high {
+			shared = append(shared, interval{low, high})
+		}
+		if a[i][1] < b[j][1] {
+			i++
+		} else {
+			j++
 		}
 	}
 	return shared

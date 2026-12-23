@@ -225,7 +225,9 @@ function segmentsMeet(
   );
 }
 
-function crossesItself(ring: Position[]): boolean {
+function crossesItself(closed: Position[]): boolean {
+  // A stored border may repeat a pin in a row; its zero-length side crosses nothing.
+  const ring = closed.filter((p, i) => i === 0 || !samePosition(p, closed[i - 1]));
   const sides = ring.length - 1;
   for (let i = 0; i < sides; i++) {
     for (let j = i + 2; j < sides; j++) {
