@@ -40,15 +40,15 @@ The backend does not compile between 1.1 and 1.5. Do the whole section in one se
 
 ## 2. HTTP, MCP and docs
 
-- [ ] 2.1 Create `backend/test/acceptance/deliveries/zone_overlap_test.go` with the tests below. Verify: `DB_HOST= RUN_ACCEPTANCE_TESTS=true go test -v -count=1 ./test/acceptance/deliveries/... -run TestCloud_Zone` fails only in `TestCloud_ZoneBodyTooLarge`, whose error is the name one instead of `Invalid request body`; the other four pass, since §1 built what they check.
+- [x] 2.1 Create `backend/test/acceptance/deliveries/zone_overlap_test.go` with the tests below. Verify: `DB_HOST= RUN_ACCEPTANCE_TESTS=true go test -v -count=1 ./test/acceptance/deliveries/... -run TestCloud_Zone` fails only in `TestCloud_ZoneBodyTooLarge`, whose error is the name one instead of `Invalid request body`; the other four pass, since §1 built what they check.
   - `TestCloud_ZoneOverlapIsRefused`, with Centro active: creating Half returns 400 `DELIVERY_ZONE_OVERLAP` naming "Centro", and the list still has one zone; creating Este returns 201, and redrawing it as Half returns the same code and leaves its previous boundary; creating Half inactive returns 201, activating it returns 400 with the same code, and it stays inactive.
   - `TestCloud_ZoneOverlapIsPerOrganization`: a second `seedRestaurant` creates Centro's boundary with 201.
   - `TestCloud_ZoneOverlapConcurrentCreates`: simultaneous creates of Centro and Half give one 201 and one 400 `DELIVERY_ZONE_OVERLAP`, and the list has one zone.
   - `TestCloud_ZoneOverlapAgentIsRefused`: with Centro active, an `agent` token gets 403 creating Half and the body does not contain "Centro".
   - `TestCloud_ZoneBodyTooLarge`: a create whose name is 600 KiB long returns 400 with the error `Invalid request body`, and the list is empty.
-- [ ] 2.2 Cap the body in `CreateHandler` and `UpdateHandler` of `backend/internal/platform/handler/delivery_zone_handler.go`. Verify: the command of 2.1 shows its five tests passing, and `DB_HOST= RUN_ACCEPTANCE_TESTS=true go test -count=1 ./test/acceptance/sync/... ./test/acceptance/deliveries/...` passes.
-- [ ] 2.3 Extend the two tool descriptions in `backend/internal/platform/mcpserver/tools_delivery_zones.go`. Verify: `go test ./internal/platform/mcpserver/...` passes.
-- [ ] 2.4 Update `backend/docs/api/delivery-zones.md`, `backend/docs/mcp-server.md` and `backend/docs/examples/curl-examples.md` as listed in design §2. Verify: `grep -n "DELIVERY_ZONE_OVERLAP" docs/api/delivery-zones.md docs/examples/curl-examples.md` finds both files, `grep -n "2000\|512" docs/api/delivery-zones.md` shows both limits, and `make lint` and `make test` pass.
+- [x] 2.2 Cap the body in `CreateHandler` and `UpdateHandler` of `backend/internal/platform/handler/delivery_zone_handler.go`. Verify: the command of 2.1 shows its five tests passing, and `DB_HOST= RUN_ACCEPTANCE_TESTS=true go test -count=1 ./test/acceptance/sync/... ./test/acceptance/deliveries/...` passes.
+- [x] 2.3 Extend the two tool descriptions in `backend/internal/platform/mcpserver/tools_delivery_zones.go`. Verify: `go test ./internal/platform/mcpserver/...` passes.
+- [x] 2.4 Update `backend/docs/api/delivery-zones.md`, `backend/docs/mcp-server.md` and `backend/docs/examples/curl-examples.md` as listed in design §2. Verify: `grep -n "DELIVERY_ZONE_OVERLAP" docs/api/delivery-zones.md docs/examples/curl-examples.md` finds both files, `grep -n "2000\|512" docs/api/delivery-zones.md` shows both limits, and `make lint` and `make test` pass.
 
 ## 3. Frontend geometry (parallel-safe with §1 and §2, in its own worktree)
 

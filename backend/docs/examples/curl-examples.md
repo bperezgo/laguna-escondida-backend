@@ -1070,6 +1070,27 @@ curl -X POST "$BASE_URL/delivery-zones" \
 
 `delivery_fee` is the final price with ICO included; omit it (or send `"0"`) for free delivery. `delivery_fee_ico_rate` is that ICO as a fraction (`0.08` = 8%); omit it for `0.08`.
 
+### Create a Zone That Overlaps an Active One (refused)
+
+With "Centro" above active, a zone covering half of it is not stored. A neighbor must reuse Centro's exact positions along the shared side.
+
+```bash
+curl -X POST "$BASE_URL/delivery-zones" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Oriente",
+    "boundary": {
+      "type": "Polygon",
+      "coordinates": [[[-74.08, 4.58], [-74.04, 4.58], [-74.04, 4.62], [-74.08, 4.62], [-74.08, 4.58]]]
+    }
+  }'
+```
+
+```bash
+# 400 {"error":"the zone overlaps the active zone \"Centro\" by 9881781 m²; active zones cannot overlap","code":"DELIVERY_ZONE_OVERLAP"}
+```
+
 ### Check the Restaurant's Own Pin After Uploading
 
 ```bash

@@ -147,6 +147,7 @@ UI texts:
 - **Create** `backend/internal/domain/service/delivery_zone_service_overlap_test.go` (copy the style of `delivery_zone_service_test.go`; reuse its `zoneDTO`, `requireBaseErrorCode`, `centroPolygon`, `overlapPolygon`). It holds the helper:
   `func newZoneService(repo *mocks.MockDeliveryZoneRepository) *DeliveryZoneService` — registers `repo.EXPECT().LockAndListActive(mock.Anything).Return(nil, nil).Maybe()` and passes `passthroughUnitOfWork{}` (defined in `backend/internal/domain/service/user_service_test.go:25`). Overlap tests call `NewDeliveryZoneService(repo, passthroughUnitOfWork{})` directly and set their own expectation.
 - **Edit** `backend/internal/platform/postgres/repository/delivery_zone_repository.go`: `LockAndListActive`; copy the lock from `reservation_repository.go` (`LockDayAndCountGuests`), key `"delivery_zones:" + orgID`, then return `r.ListActive(ctx)`.
+  - Found while implementing 2.1: `deliveryZoneModel.Active` drops its `default:true` GORM tag. With it, GORM left `false` out of the insert and the column default stored an inactive new zone as active, skipping the overlap check. The database default is unchanged.
 - **Edit** `backend/internal/bootstrap/cloud.go:417`: `service.NewDeliveryZoneService(c.deliveryZoneRepo, c.unitOfWork)`.
 - **Edit, mechanical, authorized by the user** — `backend/test/acceptance/sync/delivery_orders_test.go:100`, that line only: `service.NewDeliveryZoneService(zoneRepo, postgres.NewUnitOfWork(db))`.
 
@@ -214,6 +215,15 @@ Read against DATA-ISOLATION-AND-LIFECYCLE.md, RESOURCE-EXHAUSTION-AND-AVAILABILI
 5. **MCP tools** gain only description text. The rule is enforced by the API, not by the description, so a model that ignores it is refused.
 
 **Needs validation (outside the repo):** whether the load balancer or proxy already caps request bodies. Check the ALB and Caddy configuration in the separate `aws-infra` repository (a sibling folder of this one); the application cap holds either way.
+
+### Review results (2026-12-22)
+
+1. **Holds.** The lock key and `ListActive` both take the organization from the authenticated context and fail without one. `TestCloud_ZoneOverlapIsPerOrganization` covers it.
+2. **Holds.** `RequirePermission` runs before the handlers read the body, and both handlers cap it. The costliest near-limit pairs tried (2000 positions each) took at most 0.26 s per comparison. The residual on the number of zones stands.
+3. **Holds, after a fix.** The lock serializes writes (`TestCloud_ZoneOverlapConcurrentCreates`; without the lock it failed 18 of 20 runs). A new zone sent as inactive was stored as active and skipped the check; fixed in `deliveryZoneModel` (Implementation Map §1) and covered by `TestCloud_ZoneOverlapIsRefused`.
+4. **Confirmed and fixed (medium, existed before this change).** A zone name with HTML ran script in the browser of anyone in the organization who opened the map, so a manager could act as an admin. Two places in `ZoneMap.tsx`: the zone tooltip and the "Verificar un punto" label. Both now go through `tooltipText` (`frontend/lib/deliveryZones/tooltip.ts`, tested in `tooltip.test.ts`); reproduced before and checked after in a browser.
+5. **Holds.** Only description text changed; the API enforces the rule.
+- **Needs validation, answered from source:** the CDK code in `aws-infra` configures no request body limit and no WAF, so the application cap is the only one there. The deployed configuration was not inspected.
 
 ## Risks / Trade-offs
 

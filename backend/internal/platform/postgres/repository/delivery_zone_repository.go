@@ -29,7 +29,7 @@ type deliveryZoneModel struct {
 	ID       string          `gorm:"type:uuid;primaryKey"`
 	Name     string          `gorm:"type:varchar(100);not null"`
 	Boundary json.RawMessage `gorm:"type:jsonb;not null"`
-	Active   bool            `gorm:"type:boolean;not null;default:true"`
+	Active   bool            `gorm:"type:boolean;not null"`
 
 	DeliveryFee     decimal.Decimal `gorm:"type:numeric(19,4);not null;default:0"`
 	DeliveryFeeBase decimal.Decimal `gorm:"type:numeric(19,4);not null;default:0"`
