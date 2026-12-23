@@ -13,6 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const maxDeliveryZoneBodyBytes = 512 * 1024
+
 type DeliveryZoneHandler struct {
 	zoneService *service.DeliveryZoneService
 }
@@ -32,6 +34,7 @@ func (h *DeliveryZoneHandler) ListHandler(c *gin.Context) {
 
 func (h *DeliveryZoneHandler) CreateHandler(c *gin.Context) {
 	var req dto.CreateDeliveryZoneRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDeliveryZoneBodyBytes)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
@@ -46,6 +49,7 @@ func (h *DeliveryZoneHandler) CreateHandler(c *gin.Context) {
 
 func (h *DeliveryZoneHandler) UpdateHandler(c *gin.Context) {
 	var req dto.UpdateDeliveryZoneRequest
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDeliveryZoneBodyBytes)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return

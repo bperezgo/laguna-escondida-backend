@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"laguna-escondida/backend/internal/domain/dto"
@@ -28,7 +29,7 @@ type deliveryZoneModel struct {
 	ID       string          `gorm:"type:uuid;primaryKey"`
 	Name     string          `gorm:"type:varchar(100);not null"`
 	Boundary json.RawMessage `gorm:"type:jsonb;not null"`
-	Active   bool            `gorm:"type:boolean;not null;default:true"`
+	Active   bool            `gorm:"type:boolean;not null"`
 
 	DeliveryFee     decimal.Decimal `gorm:"type:numeric(19,4);not null;default:0"`
 	DeliveryFeeBase decimal.Decimal `gorm:"type:numeric(19,4);not null;default:0"`
@@ -128,6 +129,18 @@ func (r *DeliveryZoneRepository) ListActive(ctx context.Context) ([]*dto.Deliver
 		return nil, err
 	}
 	return r.find(ctx, db.Where("deleted_at IS NULL AND active = true"))
+}
+
+func (r *DeliveryZoneRepository) LockAndListActive(ctx context.Context) ([]*dto.DeliveryZone, error) {
+	orgID, err := postgres.OrgID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	lockKey := "delivery_zones:" + orgID
+	if err = postgres.GetTxOrDB(ctx, r.db).Exec("SELECT pg_advisory_xact_lock(hashtext(?))", lockKey).Error; err != nil {
+		return nil, fmt.Errorf("lock delivery zones: %w", err)
+	}
+	return r.ListActive(ctx)
 }
 
 func (r *DeliveryZoneRepository) find(_ context.Context, query *gorm.DB) ([]*dto.DeliveryZone, error) {

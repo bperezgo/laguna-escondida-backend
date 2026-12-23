@@ -66,7 +66,8 @@ func registerDeliveryZoneTools(s *mcp.Server, c *Client) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "create_delivery_zone",
 		Description: "Create a delivery zone (cloud only). Deliveries are accepted only inside an active zone. Boundary: " +
-			boundaryDescription + ". After creating it, verify it with the restaurant's own location.",
+			boundaryDescription + ". After creating it, verify it with the restaurant's own location." +
+			" Active zones cannot overlap: to put a zone next to another, copy the neighbor's exact positions from list_delivery_zones along the shared side.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createDeliveryZoneInput) (*mcp.CallToolResult, any, error) {
 		boundary, err := boundaryJSON(in.Boundary)
 		if err != nil {
@@ -80,8 +81,9 @@ func registerDeliveryZoneTools(s *mcp.Server, c *Client) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "update_delivery_zone",
-		Description: "Update a delivery zone's name, boundary, active flag, delivery fee or its ICO rate (cloud only). Existing orders keep their zone, fee and rate. Boundary: " + boundaryDescription + ".",
+		Name: "update_delivery_zone",
+		Description: "Update a delivery zone's name, boundary, active flag, delivery fee or its ICO rate (cloud only). Existing orders keep their zone, fee and rate. Boundary: " + boundaryDescription + "." +
+			" Active zones cannot overlap: to put a zone next to another, copy the neighbor's exact positions from list_delivery_zones along the shared side.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateDeliveryZoneInput) (*mcp.CallToolResult, any, error) {
 		req := deliveryZoneBody{Name: in.Name, Active: in.Active, DeliveryFee: in.DeliveryFee, ICORate: in.ICORate}
 		if in.Boundary != nil {

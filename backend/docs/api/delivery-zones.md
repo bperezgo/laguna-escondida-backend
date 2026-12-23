@@ -58,6 +58,22 @@ Every zone has a flat `delivery_fee`: one amount charged on every delivery into 
 
 Zones drawn in Google My Maps or QGIS work too: export to KML, convert to GeoJSON, and take the geometry.
 
+## Zones do not overlap
+
+Two **active** zones of a restaurant cannot share area. Creating a zone as active, changing an active zone's boundary, or activating a zone is refused with `400 DELIVERY_ZONE_OVERLAP` when it shares more than 100 m² with another active zone, and nothing is stored or changed. The error names the oldest such zone and the shared area.
+
+- Sharing pins or a side is not an overlap. To put a zone next to another, copy the neighbor's exact positions along the shared side. The 100 m² tolerance only absorbs coordinates rounded elsewhere.
+- A hole is not part of its zone, so another zone may fill it.
+- Inactive and deleted zones are ignored: an overlapping zone can be saved with `"active": false`.
+- Zones that already overlap keep working. A change that neither alters the boundary nor activates the zone (name, fee, rate, deactivation) and deleting are always accepted.
+- Changing a shared border later takes **two edits**: shrink one zone first, then grow the other. Addresses in between are not deliverable until the second save.
+
+## Size limits
+
+- A boundary has at most **2000** positions across all its rings, closing positions included. Zones already stored with more keep delivering and can be changed in everything but their boundary.
+- The request body of Create and Update is at most **512 KiB**.
+- A boundary too intricate to compare with the other active zones is refused.
+
 ---
 
 ## List Zones
@@ -126,7 +142,7 @@ The created zone, same shape as a list item.
 
 ### Error Responses
 
-**400 Bad Request** — invalid name or boundary
+**400 Bad Request** — invalid name or boundary, or an overlap with an active zone
 
 ```json
 {
@@ -138,7 +154,8 @@ The created zone, same shape as a list item.
 | `code`                           | When |
 | -------------------------------- | ---- |
 | `DELIVERY_ZONE_INVALID_NAME`     | Name empty or longer than 100 characters |
-| `DELIVERY_ZONE_INVALID_BOUNDARY` | Not a `Polygon`/`MultiPolygon`, a ring with fewer than 4 positions, an open ring, or a coordinate out of range |
+| `DELIVERY_ZONE_INVALID_BOUNDARY` | Not a `Polygon`/`MultiPolygon`, a ring with fewer than 4 positions, an open ring, a coordinate out of range, more than 2000 positions, or an outline too complex to compare with the other zones |
+| `DELIVERY_ZONE_OVERLAP`          | The zone is active and shares more than 100 m² with another active zone (see [Zones do not overlap](#zones-do-not-overlap)) |
 | `DELIVERY_ZONE_INVALID_FEE`      | `delivery_fee` negative, not a number, or with more than 2 decimals |
 | `DELIVERY_ZONE_INVALID_ICO_RATE` | `delivery_fee_ico_rate` negative, `1` or more, not a number, or with more than 4 decimals |
 
@@ -155,6 +172,21 @@ The created zone, same shape as a list item.
   "error": "delivery_fee_ico_rate must be a fraction >= 0 and < 1 (0.08 = 8%) with at most 4 decimals",
   "code": "DELIVERY_ZONE_INVALID_ICO_RATE",
   "field": "8"
+}
+```
+
+```json
+{
+  "error": "the zone overlaps the active zone \"Centro\" by 9881781 m²; active zones cannot overlap",
+  "code": "DELIVERY_ZONE_OVERLAP"
+}
+```
+
+A body over 512 KiB is refused with no `code`:
+
+```json
+{
+  "error": "Invalid request body"
 }
 ```
 
@@ -196,7 +228,14 @@ The updated zone.
 
 ### Error Responses
 
-**400 Bad Request** — invalid name, boundary, fee or ICO rate (same codes as Create)
+**400 Bad Request** — invalid name, boundary, fee or ICO rate, an overlap with an active zone, or a body over 512 KiB (same codes and messages as Create). For example, activating or redrawing a zone over "Centro":
+
+```json
+{
+  "error": "the zone overlaps the active zone \"Centro\" by 9881781 m²; active zones cannot overlap",
+  "code": "DELIVERY_ZONE_OVERLAP"
+}
+```
 
 **403 Forbidden** — the caller lacks `delivery-zones:manage` (an `agent` cannot change a fee or a rate)
 
@@ -232,7 +271,7 @@ Soft-deletes the zone. Orders already recorded in it are unchanged.
 
 `GET /api/delivery-zones/check?lat=<latitude>&lng=<longitude>`
 
-Answers whether a point is inside an active zone and, if so, that zone's delivery fee, without creating anything. When several active zones contain it, the oldest one is reported — the same zone and fee an order created there at that moment would record, so staff and the agent can quote the fee before taking the order.
+Answers whether a point is inside an active zone and, if so, that zone's delivery fee, without creating anything. Active zones cannot overlap, but if several contain it (zones that already overlapped, or a shared border), the oldest one is reported — the same zone and fee an order created there at that moment would record, so staff and the agent can quote the fee before taking the order.
 
 ### Query Parameters
 

@@ -1,6 +1,8 @@
 package error
 
 import (
+	"fmt"
+
 	baseError "laguna-escondida/backend/internal/platform/shared/domain/error"
 )
 
@@ -12,6 +14,7 @@ const (
 	CodeInvalidPoint    DeliveryZoneErrorCode = "DELIVERY_ZONE_INVALID_POINT"
 	CodeInvalidFee      DeliveryZoneErrorCode = "DELIVERY_ZONE_INVALID_FEE"
 	CodeInvalidICORate  DeliveryZoneErrorCode = "DELIVERY_ZONE_INVALID_ICO_RATE"
+	CodeOverlap         DeliveryZoneErrorCode = "DELIVERY_ZONE_OVERLAP"
 )
 
 func NewInvalidNameError(name string) *baseError.BaseError {
@@ -26,6 +29,13 @@ func NewInvalidBoundaryError(reason string) *baseError.BaseError {
 	return baseError.NewBaseError(
 		baseError.ErrorCode(CodeInvalidBoundary),
 		"boundary must be a GeoJSON Polygon or MultiPolygon with [lng, lat] positions: "+reason,
+	)
+}
+
+func NewOverlapError(zoneName string, area float64) *baseError.BaseError {
+	return baseError.NewBaseError(
+		baseError.ErrorCode(CodeOverlap),
+		fmt.Sprintf(`the zone overlaps the active zone "%s" by %.0f m²; active zones cannot overlap`, zoneName, area),
 	)
 }
 

@@ -22,6 +22,8 @@ const (
 	minRingPositions    = 4
 	maxFeeDecimals      = 2
 	maxRateDecimals     = 4
+	// Applies to incoming boundaries only, so a larger stored zone keeps delivering.
+	maxBoundaryPositions = 2000
 )
 
 var defaultICORate = decimal.RequireFromString("0.08")
@@ -47,7 +49,7 @@ func NewAggregateFromCreateRequest(req *dto.CreateDeliveryZoneRequest) (*Aggrega
 	if err != nil {
 		return nil, err
 	}
-	polygons, err := parseBoundary(req.Boundary)
+	polygons, err := parseNewBoundary(req.Boundary)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +101,7 @@ func (a *Aggregate) Update(req *dto.UpdateDeliveryZoneRequest) error {
 		a.name = name
 	}
 	if len(req.Boundary) > 0 {
-		polygons, err := parseBoundary(req.Boundary)
+		polygons, err := parseNewBoundary(req.Boundary)
 		if err != nil {
 			return err
 		}
@@ -220,6 +222,23 @@ func validateName(raw string) (string, error) {
 		return "", zoneError.NewInvalidNameError(raw)
 	}
 	return name, nil
+}
+
+func parseNewBoundary(raw json.RawMessage) ([]polygon, error) {
+	polygons, err := parseBoundary(raw)
+	if err != nil {
+		return nil, err
+	}
+	positions := 0
+	for _, p := range polygons {
+		for _, r := range p {
+			positions += len(r)
+		}
+	}
+	if positions > maxBoundaryPositions {
+		return nil, zoneError.NewInvalidBoundaryError(fmt.Sprintf("at most %d positions are allowed", maxBoundaryPositions))
+	}
+	return polygons, nil
 }
 
 func parseBoundary(raw json.RawMessage) ([]polygon, error) {

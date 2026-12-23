@@ -97,7 +97,7 @@ func newDeliveryRig(t *testing.T) *deliveryRig {
 		"CO",
 		service.WithContactRecorder(service.NewContactService(repository.NewContactRepository(db), repository.NewReservationRepository(db))),
 	)
-	zones := service.NewDeliveryZoneService(zoneRepo)
+	zones := service.NewDeliveryZoneService(zoneRepo, postgres.NewUnitOfWork(db))
 	zone, err := zones.Create(r.ctx, &dto.CreateDeliveryZoneRequest{Name: "Centro", Boundary: json.RawMessage(centroBoundary)})
 	require.NoError(t, err)
 

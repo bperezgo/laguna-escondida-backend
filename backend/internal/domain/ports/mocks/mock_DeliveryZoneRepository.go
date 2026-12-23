@@ -291,6 +291,64 @@ func (_c *MockDeliveryZoneRepository_ListActive_Call) RunAndReturn(run func(cont
 	return _c
 }
 
+// LockAndListActive provides a mock function with given fields: ctx
+func (_m *MockDeliveryZoneRepository) LockAndListActive(ctx context.Context) ([]*dto.DeliveryZone, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LockAndListActive")
+	}
+
+	var r0 []*dto.DeliveryZone
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) ([]*dto.DeliveryZone, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) []*dto.DeliveryZone); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*dto.DeliveryZone)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockDeliveryZoneRepository_LockAndListActive_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LockAndListActive'
+type MockDeliveryZoneRepository_LockAndListActive_Call struct {
+	*mock.Call
+}
+
+// LockAndListActive is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockDeliveryZoneRepository_Expecter) LockAndListActive(ctx interface{}) *MockDeliveryZoneRepository_LockAndListActive_Call {
+	return &MockDeliveryZoneRepository_LockAndListActive_Call{Call: _e.mock.On("LockAndListActive", ctx)}
+}
+
+func (_c *MockDeliveryZoneRepository_LockAndListActive_Call) Run(run func(ctx context.Context)) *MockDeliveryZoneRepository_LockAndListActive_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockDeliveryZoneRepository_LockAndListActive_Call) Return(_a0 []*dto.DeliveryZone, _a1 error) *MockDeliveryZoneRepository_LockAndListActive_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockDeliveryZoneRepository_LockAndListActive_Call) RunAndReturn(run func(context.Context) ([]*dto.DeliveryZone, error)) *MockDeliveryZoneRepository_LockAndListActive_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Update provides a mock function with given fields: ctx, zone
 func (_m *MockDeliveryZoneRepository) Update(ctx context.Context, zone *dto.DeliveryZone) error {
 	ret := _m.Called(ctx, zone)

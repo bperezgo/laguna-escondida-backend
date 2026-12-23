@@ -1,4 +1,10 @@
-import type { Position, ZoneBoundary } from "@/types/deliveryZone";
+import type {
+  DeliveryZone,
+  Position,
+  ZoneBoundary,
+} from "@/types/deliveryZone";
+
+export const MAX_BOUNDARY_POSITIONS = 2000;
 
 export type BoundaryParseResult =
   | { ok: true; boundary: ZoneBoundary }
@@ -89,6 +95,24 @@ export function validateBoundary(boundary: ZoneBoundary): string | null {
     }
   }
   return null;
+}
+
+/** Kept out of validateBoundary so an oversized drawing stays on the map. */
+export function boundarySizeError(boundary: ZoneBoundary): string | null {
+  const positions = polygonsOf(boundary)
+    .flat()
+    .reduce((sum, ring) => sum + ring.length, 0);
+  return positions > MAX_BOUNDARY_POSITIONS
+    ? `La zona tiene demasiados puntos (máximo ${MAX_BOUNDARY_POSITIONS})`
+    : null;
+}
+
+export function boundaryChanged(
+  original: DeliveryZone | null,
+  boundary: ZoneBoundary,
+): boolean {
+  if (!original) return true;
+  return JSON.stringify(original.boundary) !== JSON.stringify(boundary);
 }
 
 /**
