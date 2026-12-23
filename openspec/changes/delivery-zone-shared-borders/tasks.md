@@ -71,7 +71,7 @@ The rules behind the screen are tested in §3. This section wires them, so its t
 - [x] 4.1 In `frontend/components/delivery-zones/ZoneMap.tsx`, set `snapIgnore: false` on the read-only zones, emit with `toGeoJSON(false)`, and add the `overlaps` layer group. Pass `overlaps` from `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
 - [x] 4.2 Add the overlap notice, `sizeError` and `saveBlocked` to `frontend/components/delivery-zones/ZoneEditor.tsx` and `frontend/components/delivery-zones/DeliveryZonesPageClient.tsx`, send the boundary on update only when it changed, and show the Spanish text for `DELIVERY_ZONE_OVERLAP` on save and on toggle. Verify: `pnpm exec tsc --noEmit` and `pnpm lint` pass.
 - [x] 4.3 Add the border trace to `ZoneMap.tsx`, `ZoneEditor.tsx` and `DeliveryZonesPageClient.tsx` (same folder) as in design D6 and §4. Verify: `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test` and `pnpm build` pass.
-- [ ] 4.4 Check the editor by hand in a browser.
+- [x] 4.4 Check the editor by hand in a browser.
   - Backend: `ADMIN_API_KEY=test-admin-key make sync-up` from `backend/` (cloud on `http://localhost:8080`). The migrations create the organization `laguna-escondida`, on the `full` plan.
   - Admin user: `POST http://localhost:8080/api/users` with header `X-API-Key: test-admin-key` and body `{"organization":"laguna-escondida","username":"zonas","name":"Zonas","email":"zonas@example.com","password":"securepassword123","role_ids":[2]}`.
   - Frontend: `NEXT_PUBLIC_API_URL=http://localhost:8080/api pnpm dev` from `frontend/`. Sign in and open `/deliveries?tab=zonas`. Create "Marinilla" by pasting its ring as a Polygon.
@@ -79,7 +79,7 @@ The rules behind the screen are tested in §3. This section wires them, so its t
 
 ## 5. Security review
 
-- [ ] 5.1 Run the security-audit skill in guidance mode over this change's diff against design.md's Security section, including the existing HTML tooltip of item 4. Verify: confirmed findings are fixed with a test, and design.md records the result of each item and of the "needs validation" note.
+- [x] 5.1 Run the security-audit skill in guidance mode over this change's diff against design.md's Security section, including the existing HTML tooltip of item 4. Verify: confirmed findings are fixed with a test, and design.md records the result of each item and of the "needs validation" note.
 
 ## Workflow follow-up
 
