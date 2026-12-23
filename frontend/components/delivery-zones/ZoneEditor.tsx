@@ -3,12 +3,14 @@
 import { useState } from "react";
 import type { ZoneBoundary } from "@/types/deliveryZone";
 import { Button, Card, CardBody, Input, Textarea } from "@/components/ui";
+import type { BorderTrace } from "@/lib/deliveryZones/borderTrace";
 import {
   describeBoundary,
   formatBoundary,
   geojsonIoUrl,
   parseBoundaryText,
 } from "@/lib/deliveryZones/geojson";
+import type { ZoneOverlap } from "@/lib/deliveryZones/overlap";
 import { parseDeliveryFeeInput, parseICOPercentInput } from "@/lib/deliveryZones/fee";
 
 interface ZoneEditorProps {
@@ -29,7 +31,25 @@ interface ZoneEditorProps {
   onSave: (deliveryFee: string, icoRate: string) => void;
   onCancel: () => void;
   isSaving: boolean;
+  overlaps: ZoneOverlap[];
+  sizeError: string;
+  saveBlocked: boolean;
+  trace: BorderTrace | null;
+  traceError: string;
+  canTrace: boolean;
+  onTraceStart: () => void;
+  onTraceSwitchSide: () => void;
+  onTraceUndo: () => void;
+  onTraceClose: () => void;
+  onTraceCancel: () => void;
 }
+
+const TRACE_INSTRUCTIONS: Record<BorderTrace["step"], string> = {
+  start: "Haz clic en el pin donde empieza el lado compartido.",
+  end: "Ahora haz clic en el pin donde termina, en el mismo borde.",
+  corners:
+    "Haz clic en el mapa para agregar las demás esquinas y cierra la zona.",
+};
 
 export default function ZoneEditor({
   isNew,
@@ -46,6 +66,17 @@ export default function ZoneEditor({
   onSave,
   onCancel,
   isSaving,
+  overlaps,
+  sizeError,
+  saveBlocked,
+  trace,
+  traceError,
+  canTrace,
+  onTraceStart,
+  onTraceSwitchSide,
+  onTraceUndo,
+  onTraceClose,
+  onTraceCancel,
 }: ZoneEditorProps) {
   // null = mirror the map; a string = the user's unapplied edit.
   const [typedText, setTypedText] = useState<string | null>(null);
@@ -185,6 +216,57 @@ export default function ZoneEditor({
             </div>
           </div>
 
+          {canTrace && isNew && !boundary && !trace && (
+            <Button variant="secondary" size="sm" onClick={onTraceStart}>
+              Usar borde de otra zona
+            </Button>
+          )}
+
+          {trace && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.5rem",
+                fontSize: "0.8125rem",
+                color: "var(--color-text-primary)",
+              }}
+            >
+              <div>{TRACE_INSTRUCTIONS[trace.step]}</div>
+              {traceError && (
+                <div style={{ color: "var(--color-danger)" }}>{traceError}</div>
+              )}
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                {trace.step === "corners" && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={onTraceSwitchSide}
+                      disabled={trace.corners.length > 0 || trace.sides.length < 2}
+                    >
+                      Cambiar de lado
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={onTraceUndo}
+                      disabled={trace.corners.length === 0}
+                    >
+                      Deshacer esquina
+                    </Button>
+                    <Button size="sm" onClick={onTraceClose}>
+                      Cerrar zona
+                    </Button>
+                  </>
+                )}
+                <Button variant="ghost" size="sm" onClick={onTraceCancel}>
+                  Cancelar borde
+                </Button>
+              </div>
+            </div>
+          )}
+
           <details>
             <summary
               style={{
@@ -230,7 +312,7 @@ export default function ZoneEditor({
                   variant="secondary"
                   size="sm"
                   onClick={handleImport}
-                  disabled={!textDirty}
+                  disabled={!textDirty || trace !== null}
                 >
                   Aplicar al mapa
                 </Button>
@@ -252,11 +334,38 @@ export default function ZoneEditor({
             </div>
           </details>
 
+          {(sizeError || overlaps.length > 0) && (
+            <div
+              style={{
+                padding: "0.75rem",
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: "var(--color-danger-light)",
+                color: "var(--color-danger)",
+                fontSize: "0.8125rem",
+                lineHeight: 1.5,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {sizeError && <div>{sizeError}</div>}
+              {overlaps.length > 0 && (
+                <div>
+                  Se cruza con: {overlaps.map((o) => o.zoneName).join(", ")}. Las
+                  zonas activas no pueden cruzarse.
+                </div>
+              )}
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
             <Button variant="secondary" onClick={onCancel} disabled={isSaving}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={isSaving || !boundary}>
+            <Button
+              onClick={handleSave}
+              disabled={
+                isSaving || !boundary || trace !== null || saveBlocked
+              }
+            >
               {isSaving ? "Guardando..." : isNew ? "Crear zona" : "Guardar"}
             </Button>
           </div>
