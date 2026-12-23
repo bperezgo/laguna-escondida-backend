@@ -47,7 +47,7 @@ func TestDeliveryZoneService_Create_ValidPolygon(t *testing.T) {
 		return z.Name == "Centro" && z.Active && z.ID != ""
 	})).Return(nil).Once()
 
-	zone, err := NewDeliveryZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
+	zone, err := newZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
 		Name: " Centro ", Boundary: json.RawMessage(centroPolygon),
 	})
 
@@ -61,7 +61,7 @@ func TestDeliveryZoneService_Create_MultiPolygon(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 	repo.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Once()
 
-	_, err := NewDeliveryZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
+	_, err := newZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
 		Name: "Norte", Boundary: json.RawMessage(norteMultiPolygon),
 	})
 
@@ -84,7 +84,7 @@ func TestDeliveryZoneService_Create_InvalidBoundary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := mocks.NewMockDeliveryZoneRepository(t)
 
-			_, err := NewDeliveryZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
+			_, err := newZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
 				Name: "Centro", Boundary: json.RawMessage(tt.boundary),
 			})
 
@@ -97,7 +97,7 @@ func TestDeliveryZoneService_Create_InvalidBoundary(t *testing.T) {
 func TestDeliveryZoneService_Create_MissingName(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 
-	_, err := NewDeliveryZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
+	_, err := newZoneService(repo).Create(context.Background(), &dto.CreateDeliveryZoneRequest{
 		Name: "  ", Boundary: json.RawMessage(centroPolygon),
 	})
 
@@ -132,7 +132,7 @@ func TestDeliveryZoneService_Check(t *testing.T) {
 			repo := mocks.NewMockDeliveryZoneRepository(t)
 			repo.EXPECT().ListActive(mock.Anything).Return(tt.zones, nil).Once()
 
-			result, err := NewDeliveryZoneService(repo).Check(context.Background(), tt.lat, tt.lng)
+			result, err := newZoneService(repo).Check(context.Background(), tt.lat, tt.lng)
 
 			require.NoError(t, err)
 			if tt.wantZone == "" {
@@ -150,7 +150,7 @@ func TestDeliveryZoneService_Check(t *testing.T) {
 func TestDeliveryZoneService_Check_InvalidPoint(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 
-	_, err := NewDeliveryZoneService(repo).Check(context.Background(), 95, -74.08)
+	_, err := newZoneService(repo).Check(context.Background(), 95, -74.08)
 
 	requireBaseErrorCode(t, err, zoneError.CodeInvalidPoint)
 }
@@ -164,7 +164,7 @@ func TestDeliveryZoneService_Update_Redraw(t *testing.T) {
 	})).Return(nil).Once()
 
 	inactive := false
-	zone, err := NewDeliveryZoneService(repo).Update(context.Background(), "zone-centro", &dto.UpdateDeliveryZoneRequest{
+	zone, err := newZoneService(repo).Update(context.Background(), "zone-centro", &dto.UpdateDeliveryZoneRequest{
 		Boundary: json.RawMessage(overlapPolygon), Active: &inactive,
 	})
 
@@ -177,7 +177,7 @@ func TestDeliveryZoneService_Update_InvalidBoundaryNotSaved(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 	repo.EXPECT().FindByID(mock.Anything, "zone-centro").Return(existing, nil).Once()
 
-	_, err := NewDeliveryZoneService(repo).Update(context.Background(), "zone-centro", &dto.UpdateDeliveryZoneRequest{
+	_, err := newZoneService(repo).Update(context.Background(), "zone-centro", &dto.UpdateDeliveryZoneRequest{
 		Boundary: json.RawMessage(`{"type":"Point","coordinates":[0,0]}`),
 	})
 
@@ -188,7 +188,7 @@ func TestDeliveryZoneService_Update_NotFound(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 	repo.EXPECT().FindByID(mock.Anything, "missing").Return(nil, domainError.ErrDeliveryZoneNotFound).Once()
 
-	_, err := NewDeliveryZoneService(repo).Update(context.Background(), "missing", &dto.UpdateDeliveryZoneRequest{})
+	_, err := newZoneService(repo).Update(context.Background(), "missing", &dto.UpdateDeliveryZoneRequest{})
 
 	assert.ErrorIs(t, err, domainError.ErrDeliveryZoneNotFound)
 }
@@ -198,14 +198,14 @@ func TestDeliveryZoneService_Delete(t *testing.T) {
 	repo.EXPECT().FindByID(mock.Anything, "zone-centro").Return(zoneDTO("zone-centro", "Centro", centroPolygon, true, time.Now()), nil).Once()
 	repo.EXPECT().Delete(mock.Anything, "zone-centro").Return(nil).Once()
 
-	require.NoError(t, NewDeliveryZoneService(repo).Delete(context.Background(), "zone-centro"))
+	require.NoError(t, newZoneService(repo).Delete(context.Background(), "zone-centro"))
 }
 
 func TestDeliveryZoneService_Delete_NotFound(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 	repo.EXPECT().FindByID(mock.Anything, "missing").Return(nil, domainError.ErrDeliveryZoneNotFound).Once()
 
-	err := NewDeliveryZoneService(repo).Delete(context.Background(), "missing")
+	err := newZoneService(repo).Delete(context.Background(), "missing")
 
 	assert.ErrorIs(t, err, domainError.ErrDeliveryZoneNotFound)
 }
@@ -214,7 +214,7 @@ func TestDeliveryZoneService_List_RepositoryError(t *testing.T) {
 	repo := mocks.NewMockDeliveryZoneRepository(t)
 	repo.EXPECT().FindAll(mock.Anything).Return(nil, errors.New("db down")).Once()
 
-	_, err := NewDeliveryZoneService(repo).List(context.Background())
+	_, err := newZoneService(repo).List(context.Background())
 
 	assert.ErrorIs(t, err, domainError.ErrDeliveryZoneOperation)
 }

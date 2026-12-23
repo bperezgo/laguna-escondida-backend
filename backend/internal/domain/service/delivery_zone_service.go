@@ -13,10 +13,11 @@ import (
 
 type DeliveryZoneService struct {
 	repo ports.DeliveryZoneRepository
+	uow  ports.UnitOfWork
 }
 
-func NewDeliveryZoneService(repo ports.DeliveryZoneRepository) *DeliveryZoneService {
-	return &DeliveryZoneService{repo: repo}
+func NewDeliveryZoneService(repo ports.DeliveryZoneRepository, uow ports.UnitOfWork) *DeliveryZoneService {
+	return &DeliveryZoneService{repo: repo, uow: uow}
 }
 
 func (s *DeliveryZoneService) List(ctx context.Context) ([]*dto.DeliveryZone, error) {
@@ -28,35 +29,85 @@ func (s *DeliveryZoneService) List(ctx context.Context) ([]*dto.DeliveryZone, er
 }
 
 func (s *DeliveryZoneService) Create(ctx context.Context, req *dto.CreateDeliveryZoneRequest) (*dto.DeliveryZone, error) {
-	zone, err := deliveryZone.NewAggregateFromCreateRequest(req)
-	if err != nil {
-		return nil, err
+	zone, invalid := deliveryZone.NewAggregateFromCreateRequest(req)
+	if invalid != nil {
+		return nil, invalid
 	}
 	zoneDTO := zone.ToDTO()
-	if err := s.repo.Create(ctx, zoneDTO); err != nil {
-		return nil, fmt.Errorf("%w: %w", domainError.ErrDeliveryZoneOperation, err)
+	err := s.uow.Do(ctx, func(ctx context.Context) error {
+		others, err := s.lockActiveZones(ctx)
+		if err != nil {
+			return err
+		}
+		if zone.IsActive() {
+			if err := zone.CheckOverlap(others); err != nil {
+				return err
+			}
+		}
+		if err := s.repo.Create(ctx, zoneDTO); err != nil {
+			return fmt.Errorf("%w: %w", domainError.ErrDeliveryZoneOperation, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return zoneDTO, nil
 }
 
 // Update never touches orders: they keep the zone id they were accepted in.
 func (s *DeliveryZoneService) Update(ctx context.Context, id string, req *dto.UpdateDeliveryZoneRequest) (*dto.DeliveryZone, error) {
-	existing, err := s.repo.FindByID(ctx, id)
+	var zoneDTO *dto.DeliveryZone
+	err := s.uow.Do(ctx, func(ctx context.Context) error {
+		others, err := s.lockActiveZones(ctx)
+		if err != nil {
+			return err
+		}
+		// Read after the lock: the whole row is written back, so a stale read could restore an old boundary.
+		existing, err := s.repo.FindByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		zone, err := deliveryZone.NewAggregateFromDTO(existing)
+		if err != nil {
+			return err
+		}
+		stored := *zone
+		if err := zone.Update(req); err != nil {
+			return err
+		}
+		// Only a change that could create an overlap is checked, so zones that already overlap stay editable.
+		if zone.IsActive() && (!stored.IsActive() || !zone.SameBoundary(&stored)) {
+			if err := zone.CheckOverlap(others); err != nil {
+				return err
+			}
+		}
+		zoneDTO = zone.ToDTO()
+		if err := s.repo.Update(ctx, zoneDTO); err != nil {
+			return fmt.Errorf("%w: %w", domainError.ErrDeliveryZoneOperation, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	zone, err := deliveryZone.NewAggregateFromDTO(existing)
-	if err != nil {
-		return nil, err
-	}
-	if err := zone.Update(req); err != nil {
-		return nil, err
-	}
-	zoneDTO := zone.ToDTO()
-	if err := s.repo.Update(ctx, zoneDTO); err != nil {
-		return nil, fmt.Errorf("%w: %w", domainError.ErrDeliveryZoneOperation, err)
 	}
 	return zoneDTO, nil
+}
+
+// lockActiveZones holds off other zone writes of the organization until the transaction ends.
+func (s *DeliveryZoneService) lockActiveZones(ctx context.Context) ([]*deliveryZone.Aggregate, error) {
+	stored, err := s.repo.LockAndListActive(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", domainError.ErrDeliveryZoneOperation, err)
+	}
+	zones := make([]*deliveryZone.Aggregate, 0, len(stored))
+	for _, z := range stored {
+		// Skipped like findContainingZone does: it delivers nowhere, so nothing can overlap it.
+		if zone, err := deliveryZone.NewAggregateFromDTO(z); err == nil {
+			zones = append(zones, zone)
+		}
+	}
+	return zones, nil
 }
 
 func (s *DeliveryZoneService) Delete(ctx context.Context, id string) error {

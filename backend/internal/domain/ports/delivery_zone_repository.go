@@ -14,6 +14,9 @@ type DeliveryZoneRepository interface {
 	FindAll(ctx context.Context) ([]*dto.DeliveryZone, error)
 	// ListActive returns active, non-deleted zones, oldest first.
 	ListActive(ctx context.Context) ([]*dto.DeliveryZone, error)
+	// LockAndListActive is ListActive that also serializes zone writes of the organization
+	// until the transaction ends; call inside a UnitOfWork.
+	LockAndListActive(ctx context.Context) ([]*dto.DeliveryZone, error)
 }
 
 // DeliveryZoneFinder is the read-only slice OrderService needs to place a delivery.

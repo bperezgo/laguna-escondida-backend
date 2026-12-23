@@ -414,7 +414,7 @@ func NewCloud(cfg *config.Cloud, infra Infra) (*App, error) {
 		paymentSettings:       handler.NewPaymentSettingsHandler(paymentSettings),
 		paymentQR:             handler.NewPaymentQRHandler(paymentQR, logger),
 		order:                 c.handlers.order,
-		deliveryZone:          handler.NewDeliveryZoneHandler(service.NewDeliveryZoneService(c.deliveryZoneRepo)),
+		deliveryZone:          handler.NewDeliveryZoneHandler(service.NewDeliveryZoneService(c.deliveryZoneRepo, c.unitOfWork)),
 		orgSettings:           handler.NewOrganizationSettingsHandler(service.NewOrganizationSettingsService(c.orgSettingsRepo).WithPaymentStrategy(paymentSettings).WithPaymentTerms(paymentQR)),
 		reservation:           handler.NewReservationHandler(reservationService),
 		reservationLive:       handler.NewReservationStreamHandler(reservationHub, logger),
