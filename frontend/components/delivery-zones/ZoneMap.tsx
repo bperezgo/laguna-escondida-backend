@@ -19,6 +19,7 @@ import {
 } from "@/lib/deliveryZones/borderTrace";
 import { parseBoundary } from "@/lib/deliveryZones/geojson";
 import type { ZoneOverlap } from "@/lib/deliveryZones/overlap";
+import { tooltipText } from "@/lib/deliveryZones/tooltip";
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "@/lib/config/map";
 
 // Leaflet writes colors as SVG attributes, which cannot hold var(): read the
@@ -204,7 +205,7 @@ export default function ZoneMap({
         },
       });
       layer.bindTooltip(
-        zone.active ? zone.name : `${zone.name} (inactiva)`,
+        tooltipText(zone.active ? zone.name : `${zone.name} (inactiva)`),
         { sticky: true },
       );
       layer.on("click", (e: L.LeafletMouseEvent) => {
@@ -357,7 +358,7 @@ export default function ZoneMap({
       fillOpacity: 1,
       pmIgnore: true,
     })
-      .bindTooltip(label, { permanent: true, direction: "top", offset: [0, -10] })
+      .bindTooltip(tooltipText(label), { permanent: true, direction: "top", offset: [0, -10] })
       .addTo(group);
   }, [checkedPoint]);
 
