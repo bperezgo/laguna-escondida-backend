@@ -10,6 +10,7 @@ import {
   getCountdownRowStyle,
 } from "@/lib/kitchen/countdown";
 import { formatKitchenClock } from "@/lib/kitchen/clock";
+import { choiceChip, NOTE_STYLE } from "@/lib/kitchen/exceptionStyle";
 
 // "In progress" blue — mirrors STATUS_CONFIG.in_progress (orderTakingParts.tsx) so
 // the kitchen board and the order-taking status badge speak the same visual language.
@@ -402,18 +403,7 @@ export default function CommandCard({
               </div>
               <div style={{ paddingLeft: "3.5rem", fontSize: "0.8rem", color: "var(--color-text-secondary)" }}>🕐 {formatKitchenClock(item.created_at)}</div>
               {item.notes && (
-                <div
-                  style={{
-                    fontSize: "0.9rem",
-                    color: "var(--color-warning)",
-                    fontStyle: "italic",
-                    paddingLeft: "0.5rem",
-                    borderLeft: "3px solid var(--color-warning)",
-                    marginTop: "0.25rem",
-                  }}
-                >
-                  📝 {item.notes}
-                </div>
+                <div style={NOTE_STYLE}>📝 {item.notes}</div>
               )}
 
               {/* Resolved side dishes (names already resolved by the backend).
@@ -430,23 +420,26 @@ export default function CommandCard({
                     borderLeft: "3px solid var(--color-primary)",
                   }}
                 >
-                  {item.choices.map((c) => (
-                    <span
-                      key={`${c.slot_name}-${c.choice_name}`}
-                      title={c.slot_name}
-                      style={{
-                        fontSize: "0.95rem",
-                        fontWeight: 700,
-                        padding: "0.15rem 0.5rem",
-                        borderRadius: "var(--radius-sm)",
-                        backgroundColor: "var(--color-primary-light)",
-                        color: "var(--color-primary)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {c.choice_name}
-                    </span>
-                  ))}
+                  {item.choices.map((c) => {
+                    const chip = choiceChip(c);
+                    return (
+                      <span
+                        key={`${c.slot_name}-${c.choice_name}`}
+                        title={chip.title}
+                        style={{
+                          fontSize: "0.95rem",
+                          padding: "0.15rem 0.5rem",
+                          borderRadius: "var(--radius-sm)",
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                          maxWidth: "100%",
+                          ...chip.style,
+                        }}
+                      >
+                        {c.choice_name}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               {/* A slot plate's side_dishes are its summed bundles; its choices already say it. */}
@@ -475,7 +468,9 @@ export default function CommandCard({
                           borderRadius: "var(--radius-sm)",
                           backgroundColor: "var(--color-primary-light)",
                           color: "var(--color-primary)",
-                          whiteSpace: "nowrap",
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                          maxWidth: "100%",
                         }}
                       >
                         {sd.quantity}× {sd.name}

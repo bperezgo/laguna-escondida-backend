@@ -75,7 +75,7 @@ export interface GroupedCommand {
     completed_at?: string | null;
     // Resolved side dishes (names already resolved by the backend).
     side_dishes?: { name: string; quantity: number }[];
-    choices?: { slot_name: string; choice_name: string }[];
+    choices?: { slot_name: string; choice_name: string; is_exception?: boolean }[];
   }[];
   created_at: string;
 }
