@@ -37,7 +37,7 @@ x-app-env: &app-env
   PORT: "8080"
   JWT_SECRET: "${JWT_SECRET:-test-jwt-secret}"
   ADMIN_API_KEY: "${ADMIN_API_KEY:-test-admin-key}"
-  NODE_SYNC_KEY: "${NODE_SYNC_KEY:-test-sync-key}" # must match on both sides (cloud NodeAuth)
+  NODE_SYNC_KEY: "${NODE_SYNC_KEY:-test-sync-key}" # edge only; its own key from enrollment, the default is refused
   PUBLIC_API_URL: "${PUBLIC_API_URL:-http://localhost:8080}" # cloud only; boxes sync against it
   PUBLIC_APP_URL: "${PUBLIC_APP_URL:-http://localhost:3000}" # cloud only; invitation links point at it
   GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}" # cloud only; empty = no Google sign-in or signup routes
@@ -152,8 +152,8 @@ services:
       <<: *app-env
       DB_HOST: edge-db
       ORGANIZATION_ID: "bb0cad3e-be13-4bad-9a37-bba9525bfece" # Laguna, seeded by migrations
-      # Laguna's box, registered in the cloud's nodes table by migration 71.
-      NODE_ID: "ce6ebef8-37cf-576b-b7a8-15aaaaae44a1"
+      # Defaults to the box migration 71 registers. Enrolling with "replace" gives a new id: set EDGE_NODE_ID.
+      NODE_ID: "${EDGE_NODE_ID:-ce6ebef8-37cf-576b-b7a8-15aaaaae44a1}"
       CLOUD_SYNC_URL: http://cloud:8080
       SYNC_PUSH_CRON: "* * * * *" # every minute (5-field cron floor)
       SYNC_PULL_CRON: "* * * * *"
