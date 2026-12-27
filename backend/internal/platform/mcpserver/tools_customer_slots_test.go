@@ -92,7 +92,7 @@ func TestCreateDeliveryOrder_ATilapiaWithFries(t *testing.T) {
 	var view orderView
 	require.NoError(t, json.Unmarshal([]byte(text), &view))
 	assert.Equal(t, []lineChoiceView{
-		{Slot: "Arroz", Choice: "Arroz blanco"}, {Slot: "Acompañante", Choice: "Papas"}, {Slot: "Ensalada", Choice: "Ensalada"},
+		{Slot: "Arroz", Choice: "Arroz blanco"}, {Slot: "Acompañante", Choice: "Papas", IsException: true}, {Slot: "Ensalada", Choice: "Ensalada"},
 	}, view.Lines[0].Choices)
 }
 
@@ -131,7 +131,7 @@ func TestUpdateMyOrder_SendsChoices(t *testing.T) {
 	var view orderView
 	require.NoError(t, json.Unmarshal([]byte(text), &view))
 	assert.Equal(t, []lineChoiceView{
-		{Slot: "Arroz", Choice: "Arroz de coco"}, {Slot: "Acompañante", Choice: "Canastas"}, {Slot: "Ensalada", Choice: "Canasta extra"},
+		{Slot: "Arroz", Choice: "Arroz de coco", IsException: true}, {Slot: "Acompañante", Choice: "Canastas"}, {Slot: "Ensalada", Choice: "Canasta extra", IsException: true},
 	}, view.Lines[0].Choices)
 }
 
@@ -140,7 +140,7 @@ func TestGetMyOrders_ShowsLineChoices(t *testing.T) {
 	own, _, _ := ordersOfTwoCustomers(backend)
 	for _, o := range backend.orders {
 		if o.ID == own {
-			o.Lines[0].Choices = []dto.LineChoice{{SlotName: "Acompañante", ChoiceName: "Papas"}}
+			o.Lines[0].Choices = []dto.LineChoice{{SlotName: "Arroz", ChoiceName: "Arroz blanco"}, {SlotName: "Acompañante", ChoiceName: "Papas", IsException: true}}
 		}
 	}
 	cs := connectCustomer(t, backend, map[string]string{customerChannelHeader: "whatsapp", customerPhoneHeader: "573005551234"})
@@ -148,5 +148,5 @@ func TestGetMyOrders_ShowsLineChoices(t *testing.T) {
 	text, isErr := call(t, cs, "get_my_orders", nil)
 
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"choices":[{"slot":"Acompañante","choice":"Papas"}]`)
+	assert.Contains(t, text, `"choices":[{"slot":"Arroz","choice":"Arroz blanco"},{"slot":"Acompañante","choice":"Papas","is_exception":true}]`)
 }

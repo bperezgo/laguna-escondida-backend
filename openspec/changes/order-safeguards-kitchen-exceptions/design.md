@@ -108,6 +108,7 @@ An arrow is a 48px-wide button (min height 48px) with three stacked lines, side 
 - Edit `backend/internal/domain/dto/plate_option_slot.go:68`: `IsException bool` tagged `json:"is_exception,omitempty"`.
 - Edit `backend/internal/domain/service/order_service.go:664`: `IsException: !choice.IsDefault`.
 - Edit `backend/internal/platform/postgres/repository/open_bill_repository.go`: model field at 309 (`gorm:"not null;column:is_exception"`), write in `replaceLineChoices` (340), read in `loadChoicesByLine` (368). The sync applier uses `replaceLineChoices` and needs no edit.
+- Edit `backend/internal/platform/mcpserver/tools_customer.go`: `lineChoiceView` gains `is_exception,omitempty`, from the stored mark when reading an order and from the slot's default when writing one.
 - Edit `backend/docs/api/orders.md`: the example at 754-758 (Papas gets `"is_exception": true`) and the paragraph at 768.
 - Create `backend/test/acceptance/migration/line_choice_exception_migration_test.go` (copy `delivery_fee_ico_rate_migration_test.go` in the same folder, which runs cloud and edge from one table, with its own database name for each).
 - Tests in existing files: `backend/internal/domain/service/order_service_slots_test.go`, `backend/internal/domain/service/order_service_sse_test.go`, `backend/internal/platform/handler/order_handler_choices_test.go`, `backend/test/acceptance/composite/plate_option_slots_test.go`, `backend/test/acceptance/sync/plate_option_slots_test.go`.

@@ -327,8 +327,9 @@ type orderLineView struct {
 }
 
 type lineChoiceView struct {
-	Slot   string `json:"slot"`
-	Choice string `json:"choice"`
+	Slot        string `json:"slot"`
+	Choice      string `json:"choice"`
+	IsException bool   `json:"is_exception,omitempty"`
 }
 
 func lineChoiceViews(choices []dto.LineChoice) []lineChoiceView {
@@ -337,7 +338,7 @@ func lineChoiceViews(choices []dto.LineChoice) []lineChoiceView {
 	}
 	out := make([]lineChoiceView, len(choices))
 	for i, c := range choices {
-		out[i] = lineChoiceView{Slot: c.SlotName, Choice: c.ChoiceName}
+		out[i] = lineChoiceView{Slot: c.SlotName, Choice: c.ChoiceName, IsException: c.IsException}
 	}
 	return out
 }
@@ -459,7 +460,7 @@ func (c *Client) lineChoices(ctx context.Context, items []dto.OrderProductItem) 
 		for _, slot := range slots {
 			for _, choice := range slot.Choices {
 				if chosen[choice.ID] || (choice.IsDefault && !slotHasChoice(slot, chosen)) {
-					views = append(views, lineChoiceView{Slot: slot.Name, Choice: choice.Name})
+					views = append(views, lineChoiceView{Slot: slot.Name, Choice: choice.Name, IsException: !choice.IsDefault})
 					break
 				}
 			}
