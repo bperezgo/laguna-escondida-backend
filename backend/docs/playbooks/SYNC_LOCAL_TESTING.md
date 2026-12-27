@@ -19,9 +19,10 @@ boot, and the edge push/pull loops are pure env wiring.
 | Edge DB     | `laguna-sync-edge-db` | `localhost:5434`              | Postgres (own volume)              |
 | MinIO       | `laguna-sync-minio`   | http://localhost:9101 (console)| **Cloud only** — edge has none     |
 
-Both apps share `NODE_SYNC_KEY=test-sync-key`. The edge is Laguna's box
+The edge authenticates with its own `NODE_SYNC_KEY`, which the cloud issues when the box is enrolled
+(section 1); the compose default, `test-sync-key`, is refused with `401`. The edge is Laguna's box
 (`ORGANIZATION_ID=bb0cad3e-…`, `NODE_ID=ce6ebef8-…`, the id migration 71 registers in the
-cloud). Its sync cursors are kept under `config.CloudNodeIDFor(ORGANIZATION_ID)` (`45598059-…`).
+cloud, unless `EDGE_NODE_ID` says otherwise). Its sync cursors are kept under `config.CloudNodeIDFor(ORGANIZATION_ID)` (`45598059-…`).
 The cloud has no `ORGANIZATION_ID` or `NODE_ID`: it learns each node's organization from its
 `nodes` row.
 
@@ -47,6 +48,32 @@ Two psql shortcuts you'll reuse (run from the repo root):
 alias cloudsql='docker compose -f docker-compose.sync.yml exec cloud-db psql -U postgres -d laguna_escondida'
 alias edgesql='docker compose -f docker-compose.sync.yml exec edge-db psql -U postgres -d laguna_escondida'
 ```
+
+### Enroll the edge box
+
+Once per cloud database, and again after a reset. Sign in to the cloud as an admin of Laguna
+(`POST /api/auth/signin`) and use the token:
+
+```bash
+curl -s -X POST localhost:8080/api/edge/enroll -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"name":"Caja rig local"}'
+```
+
+Put the answer's `node_key` and `node_id` in `backend/.env`; the key is shown only once:
+
+```bash
+NODE_SYNC_KEY=lgn_...
+EDGE_NODE_ID=...
+```
+
+Then recreate the edge, which also clears the pause it starts after a refusal:
+
+```bash
+docker compose -f docker-compose.sync.yml up -d --no-deps edge
+```
+
+A `409 box_already_enrolled` means Laguna has an active box. Sending `"replace": true` revokes it and
+issues a new `node_id`; changes the edge queued under the old id are never pushed.
 
 ---
 
