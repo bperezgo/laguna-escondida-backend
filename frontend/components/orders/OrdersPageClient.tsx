@@ -18,7 +18,7 @@ import {
 import type { OpenBill, OpenBillWithProducts } from "@/types/order";
 import { PermissionGate } from "@/components/permissions";
 import { PinConfirmModal } from "@/components/ui";
-import { isOrderActionPinRequired } from "@/lib/orders/actionPin";
+import { isOrderActionPinRequired, ORDER_REMOVE_PIN } from "@/lib/orders/actionPin";
 import { PERMISSIONS, usePermissions } from "@/lib/permissions";
 import {
   type OrderViewMode,
@@ -487,6 +487,8 @@ export default function OrdersPageClient() {
         open={!!billPendingRemoval}
         onClose={() => setBillPendingRemoval(null)}
         onConfirm={confirmRemoval}
+        expectedPin={ORDER_REMOVE_PIN}
+        pinLabel="PIN de gerente"
         isProcessing={isRemoving}
         title="Eliminar cuenta"
         confirmLabel="Eliminar"

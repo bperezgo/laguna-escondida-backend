@@ -7,7 +7,7 @@ import { useEdgeStatus } from "@/lib/edge/context";
 import { useReceiptPrint } from "@/lib/hooks/useReceiptPrint";
 import ReceiptPrintContent from "@/components/orders/ReceiptPrintContent";
 import { calculateReceiptTotals, groupBillProducts } from "@/lib/orders/receipt";
-import { isOrderActionPinRequired } from "@/lib/orders/actionPin";
+import { isOrderActionPinRequired, ORDER_ACTION_PIN } from "@/lib/orders/actionPin";
 import type { OpenBillWithProducts } from "@/types/order";
 import type { PaymentType, PayOrderRequest } from "@/types/billOwner";
 import { Button, Input, Modal, PinConfirmModal, Select } from "@/components/ui";
@@ -687,6 +687,7 @@ export default function PaymentModal({
       open={showPinConfirm}
       onClose={() => setShowPinConfirm(false)}
       onConfirm={handlePayment}
+      expectedPin={ORDER_ACTION_PIN}
       isProcessing={isPaying}
       title="Confirmar pago"
       confirmLabel="Pagar y Cerrar"

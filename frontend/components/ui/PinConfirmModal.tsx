@@ -5,7 +5,6 @@ import Modal from "./Modal";
 import Button from "./Button";
 import { Input } from "./Field";
 import type { ButtonVariant } from "./Button";
-import { ORDER_ACTION_PIN } from "@/lib/orders/actionPin";
 
 const PIN_LENGTH = 4;
 
@@ -14,6 +13,8 @@ export interface PinConfirmModalProps {
   onClose: () => void;
   /** Called only once the correct PIN has been entered and confirmed. */
   onConfirm: () => void;
+  expectedPin: string;
+  pinLabel?: string;
   title?: string;
   message?: ReactNode;
   confirmLabel?: string;
@@ -26,6 +27,8 @@ export default function PinConfirmModal({
   open,
   onClose,
   onConfirm,
+  expectedPin,
+  pinLabel = "PIN",
   title = "Confirmar acción",
   message,
   confirmLabel = "Confirmar",
@@ -66,7 +69,7 @@ export default function PinConfirmModal({
 
   const confirm = () => {
     if (!complete || isProcessing) return;
-    if (entered !== ORDER_ACTION_PIN) {
+    if (entered !== expectedPin) {
       setError("PIN incorrecto. Intenta de nuevo.");
       setEntered("");
       return;
@@ -115,7 +118,7 @@ export default function PinConfirmModal({
 
       <Input
         ref={inputRef}
-        label="PIN"
+        label={pinLabel}
         type="password"
         inputMode="numeric"
         autoComplete="off"
