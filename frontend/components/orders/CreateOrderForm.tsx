@@ -538,6 +538,7 @@ export default function CreateOrderForm({
     return (
       <>
         <div
+          inert={showExitWarning}
           style={{
             position: "fixed",
             inset: 0,
@@ -890,6 +891,7 @@ export default function CreateOrderForm({
   return (
     <>
       <div
+        inert={showExitWarning}
         style={{
           position: "fixed",
           inset: 0,

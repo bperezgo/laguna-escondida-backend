@@ -36,7 +36,13 @@ export default function BoardSideArrow({ side, summary, onScroll }: BoardSideArr
     >
       <span className={styles.symbol}>{side === "left" ? "‹" : "›"}</span>
       <span>{count}</span>
-      <span className={styles.countdown}>{countdown}</span>
+      <span
+        className={styles.countdown}
+        // "-100:00" and beyond would spill out of the 48px button.
+        style={countdown.length > 6 ? { fontSize: "0.65rem" } : undefined}
+      >
+        {countdown}
+      </span>
     </button>
   );
 }

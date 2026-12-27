@@ -44,6 +44,7 @@ Title: "Cambios sin guardar". Cancel: "Seguir editando" (`secondary` variant). C
 - `Modal` gets `lockScroll?: boolean`, default `true`; the warning passes `false`. The forms already lock the body. Two nested locks unmounting together can leave `document.body.style.overflow` at `"hidden"`, and the orders page stops scrolling.
 - No `z-index` change is needed: the warning and the forms all use 1000, and the warning's portal comes later in `body`.
 - The forms' Esc listener does nothing while the warning is open; `Modal` handles Esc then.
+- "Seguir editando" takes focus when the warning opens. Otherwise focus stays on the form's input or product button, and Enter saves the order or adds a line behind the warning. The form's overlay is `inert` while the warning is open, and Tab and Shift+Tab cycle through the warning's own buttons, so neither the form nor the page behind can be reached. The cycle lives in `UnsavedChangesModal`; the shared `Modal` still has no focus trap.
 
 **D7. A new order counts as started** when it has at least one line, a non-blank description, any non-blank contact field, a delivery pin, or a trimmed identifier that is neither empty nor equal to `identifierPrefix(orderType)`. Changing only the order type does not count.
 
@@ -57,7 +58,7 @@ Title: "Cambios sin guardar". Cancel: "Seguir editando" (`secondary` variant). C
 
 - Exception chip: background `var(--color-exception)`, color `#ffffff`, weight 800, `title` = `Cambio en {slot_name}`.
 - Default chip: background `var(--color-neutral-bg)`, color `var(--color-neutral-text)`, weight 600, `title` = `{slot_name}`.
-- Note: color `var(--color-exception-text)`, background `var(--color-exception-light)`, weight 800, font size `1.25rem` (the product name's, D10), no italics, left border `4px solid var(--color-exception)`, padding `0.35rem 0.6rem`, radius `var(--radius-sm)`, `marginTop` `0.25rem` as today. It keeps the 📝 icon.
+- Note: color `var(--color-exception-text)`, background `var(--color-exception-light)`, weight 800, font size `1.25rem` (the product name's, D10), no italics, left border `4px solid var(--color-exception)`, padding `0.35rem 0.6rem`, radius `var(--radius-sm)`, `marginTop` `0.25rem` as today, `overflowWrap: "anywhere"`. It keeps the 📝 icon.
 - Chip size and padding stay. All chips, including the `side_dishes` fallback, change `whiteSpace` to `"normal"` and gain `overflowWrap: "anywhere"` and `maxWidth: "100%"`.
 
 **D9. Paying from the editor reloads the order.** `OrdersPageClient` passes `PaymentModal` the `editingBill` it fetched when the editor opened, and a save never refreshes it. The editor's pay action calls the existing `handlePayClick(editingBill)`, the one the order cards use, which fetches the order by id, shows the loading overlay and reports a failed fetch in the page's error. Refreshing `editingBill` after each save was rejected: `EditOrderForm` rebuilds its lines whenever `openBill.products` changes, which would drop edits made while the refresh is in flight.
@@ -70,7 +71,7 @@ Title: "Cambios sin guardar". Cancel: "Seguir editando" (`secondary` variant). C
 
 Under 768px wide the slots move to one 48px row above the cards, left and right, and the arrows are `position: static`: they scroll away with the page instead of covering a card.
 
-An arrow is a 48px-wide button (min height 48px) with three stacked lines, side by side under 768px: `‹` or `›`, the count, and the countdown (`0.8rem`, monospace). Its text color comes from `getCountdownColor`. That function's backgrounds are translucent, so the arrow layers them over an opaque one: `backgroundColor: "var(--color-surface)"` and `backgroundImage: linear-gradient(bg, bg)`, with `bg` its background. `aria-label` and `title`: `Comandas a la izquierda: 2 · más urgente: Mesa 4 -2:00`, or `a la derecha`.
+An arrow is a 48px-wide button (min height 48px) with three stacked lines, side by side under 768px: `‹` or `›`, the count, and the countdown (`0.8rem`, monospace; `0.65rem` from `-100:00` on, so it stays inside the button). Its text color comes from `getCountdownColor`. That function's backgrounds are translucent, so the arrow layers them over an opaque one: `backgroundColor: "var(--color-surface)"` and `backgroundImage: linear-gradient(bg, bg)`, with `bg` its background. `aria-label` and `title`: `Comandas a la izquierda: 2 · más urgente: Mesa 4 -2:00`, or `a la derecha`.
 
 **D13. Positions are measured, not observed.** The board now uses an `IntersectionObserver`, which does not fire when a card jumps from one side to the other in one frame, and would leave it counted on the wrong side. Instead the scroller's `scroll` event and a `ResizeObserver` on it, both throttled to one `requestAnimationFrame`, plus every change of the card set, read `scrollLeft`, `clientWidth` and each card's `offsetLeft` and `offsetWidth`, and pass them to pure functions. State is set only when the ids on a side change. A card counts as cut off when it is not wholly visible, with 1px of tolerance for fractional widths, so whenever the row can scroll that way there is an arrow.
 
@@ -141,7 +142,7 @@ A throwaway cloud stack, used by the `pnpm dev` checks in tasks.md. Variables on
 3. Organization and admin, both with the header `X-API-Key: local-admin`: `POST /api/platform/organizations` with `{"name":"Prueba","slug":"prueba"}`, then `POST /api/users` with `{"organization":"prueba","username":"admin","name":"Admin","email":"admin@example.com","password":"password123","role_ids":[2]}`.
 4. Frontend, from `frontend/`: `NEXT_PUBLIC_API_URL=http://localhost:8080/api pnpm dev`. Sign in as `admin@example.com`. No PIN is asked; prefix `NEXT_PUBLIC_ORDER_ACTION_PIN=1234` to turn the PINs on.
 5. Menu, as that admin through the catalog import (`backend/docs/api/catalog-import.md`): a beer, and a tilapia prepared in the kitchen area with the slots of the "Configuring the tilapia" scenario in `openspec/specs/plate-option-slots/spec.md`.
-6. Create a "Para llevar" order. The cloud form offers no table orders; the editor and the kitchen board behave the same.
+6. Create a "Para llevar" order. The cloud form offers no table orders; the editor behaves the same. An unpaid takeaway does not reach the kitchen board: pay it, or create a table order through the API, for the board checks.
 7. Afterwards: `docker stop laguna-manual`.
 
 ## Security
@@ -153,6 +154,13 @@ Attack classes considered: missing function-level authorization, client-side con
 - **Edge to cloud push.** Lower-trust principal: an enrolled box. It already controls the names and ids of its own orders' choices; the mark adds one boolean used only for display. Tenant scoping stays in the open-bill sync applier and `postgres.TenantOwned`. If a box sent a wrong mark, its own organization would see a wrong color.
 
 Nothing here depends on facts outside the repo.
+
+**Review of the implemented diff (source review, 2026-12-27).** No confirmed findings and no needs-validation items. Checked:
+
+- `DELETE /api/orders/:id` has one registration, still behind `RequirePermission(permissions.OrdersDelete)`; `TestDeleteOrder_ServerRoleIsForbidden` covers the 403, the 401 and the allowed role.
+- `resolveChoices` is the only code that computes the mark. Create and update requests carry choices as `[]string`, and `ResolvedChoices` stays `json:"-"`; `TestOrderHandler_CreateOrder_ChoiceObjects_Returns400` covers a forged mark.
+- The sync applier stores a pushed mark with the line, whose upsert keeps `postgres.SameOrganization`, and the choice rows stay `postgres.TenantOwned`.
+- The new UI renders notes, choice names and labels as React text and attributes, with no raw HTML.
 
 ## Risks / Trade-offs
 

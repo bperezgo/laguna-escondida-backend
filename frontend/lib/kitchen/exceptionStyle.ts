@@ -27,4 +27,5 @@ export const NOTE_STYLE = {
   padding: "0.35rem 0.6rem",
   borderRadius: "var(--radius-sm)",
   marginTop: "0.25rem",
+  overflowWrap: "anywhere",
 } as const;

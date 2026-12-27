@@ -804,6 +804,7 @@ export default function EditOrderForm({
     return (
       <>
         <div
+          inert={pendingExit !== null}
           style={{
             position: "fixed",
             inset: 0,
@@ -1210,6 +1211,7 @@ export default function EditOrderForm({
   return (
     <>
       <div
+        inert={pendingExit !== null}
         style={{
           position: "fixed",
           inset: 0,
