@@ -166,6 +166,8 @@ services:
       STORAGE_ACCESS_KEY: offline-unused
       STORAGE_SECRET: offline-unused
       STORAGE_BUCKET: offline-unused
+      # The default sits next to the appliance's install root, which this container can't write to.
+      PRODUCT_PHOTOS_DIR: /tmp/product-photos
     ports:
       - "8082:8080"
     # NOTE: edge depends ONLY on its own DB, never on `cloud`. That is what lets you
