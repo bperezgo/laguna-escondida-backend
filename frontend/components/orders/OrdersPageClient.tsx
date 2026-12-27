@@ -468,7 +468,7 @@ export default function OrdersPageClient() {
           openBill={editingBill}
           onClose={() => setEditingBill(null)}
           onSuccess={handleCreateSuccess}
-          onPayClick={() => setPaymentBill(editingBill)}
+          onPayClick={() => handlePayClick(editingBill)}
           onRemoveClick={() => handleRemoveClick(editingBill)}
         />
       )}
