@@ -30,7 +30,7 @@ export interface OpenBillProductFromSSE {
   // Resolved side-dish selections for this line, with names pre-resolved by the backend.
   side_dishes?: SideDishSSE[];
   // For a plate with option slots: one per slot, e.g. Acompañante: Papas.
-  choices?: { slot_name: string; choice_name: string }[];
+  choices?: { slot_name: string; choice_name: string; is_exception?: boolean }[];
 }
 
 /**

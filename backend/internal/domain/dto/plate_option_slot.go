@@ -70,4 +70,6 @@ type LineChoice struct {
 	SlotName   string `json:"slot_name"`
 	ChoiceID   string `json:"choice_id"`
 	ChoiceName string `json:"choice_name"`
+	// Not the slot's default when taken; a snapshot, so later menu changes never alter it.
+	IsException bool `json:"is_exception,omitempty"`
 }

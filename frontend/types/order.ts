@@ -70,6 +70,7 @@ export interface LineChoice {
   slot_name: string;
   choice_id: string;
   choice_name: string;
+  is_exception?: boolean;
 }
 
 export interface OpenBillProduct {

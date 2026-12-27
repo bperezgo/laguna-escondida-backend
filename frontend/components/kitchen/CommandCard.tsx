@@ -10,6 +10,7 @@ import {
   getCountdownRowStyle,
 } from "@/lib/kitchen/countdown";
 import { formatKitchenClock } from "@/lib/kitchen/clock";
+import { choiceChip, NOTE_STYLE } from "@/lib/kitchen/exceptionStyle";
 
 // "In progress" blue — mirrors STATUS_CONFIG.in_progress (orderTakingParts.tsx) so
 // the kitchen board and the order-taking status badge speak the same visual language.
@@ -245,8 +246,7 @@ export default function CommandCard({
               <div
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
+                  alignItems: "flex-start",
                   gap: "0.5rem",
                 }}
               >
@@ -273,7 +273,7 @@ export default function CommandCard({
 
                 <span
                   style={{
-                    fontSize: "1.1rem",
+                    fontSize: "1.25rem",
                     fontWeight: "600",
                     color: "var(--color-text-primary)",
                     flex: 1,
@@ -284,59 +284,112 @@ export default function CommandCard({
                 >
                   {item.product_name}
                 </span>
+              </div>
 
-                {/* Countdown while pending; a check + time once struck */}
-                {isDone ? (
-                  <span
-                    style={{
-                      fontSize: "1rem",
-                      fontWeight: "bold",
-                      color: "var(--color-success)",
-                      backgroundColor: "var(--color-success-light)",
-                      padding: "0.25rem 0.5rem",
-                      borderRadius: "var(--radius-sm)",
-                      minWidth: "3.75rem",
-                      textAlign: "center",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    ✓{item.completed_at ? ` ${formatKitchenClock(item.completed_at)}` : " Lista"}
-                  </span>
-                ) : (
-                  <span
-                    style={{
-                      fontSize: "1rem",
-                      fontWeight: "bold",
-                      fontFamily: "monospace",
-                      color: countdownColors.text,
-                      backgroundColor: countdownColors.bg,
-                      padding: "0.25rem 0.5rem",
-                      borderRadius: "var(--radius-sm)",
-                      minWidth: "3.75rem",
-                      textAlign: "center",
-                    }}
-                    title="Tiempo restante"
-                  >
-                    {formatCountdown(remainingMs)}
-                  </span>
-                )}
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                }}
+              >
+                <div style={{ paddingLeft: "3.5rem", fontSize: "0.8rem", color: "var(--color-text-secondary)" }}>🕐 {formatKitchenClock(item.created_at)}</div>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "flex-end",
+                    gap: "0.5rem",
+                    marginLeft: "auto",
+                  }}
+                >
+                  {/* Countdown while pending; a check + time once struck */}
+                  {isDone ? (
+                    <span
+                      style={{
+                        fontSize: "1rem",
+                        fontWeight: "bold",
+                        color: "var(--color-success)",
+                        backgroundColor: "var(--color-success-light)",
+                        padding: "0.25rem 0.5rem",
+                        borderRadius: "var(--radius-sm)",
+                        minWidth: "3.75rem",
+                        textAlign: "center",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      ✓{item.completed_at ? ` ${formatKitchenClock(item.completed_at)}` : " Lista"}
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: "1rem",
+                        fontWeight: "bold",
+                        fontFamily: "monospace",
+                        color: countdownColors.text,
+                        backgroundColor: countdownColors.bg,
+                        padding: "0.25rem 0.5rem",
+                        borderRadius: "var(--radius-sm)",
+                        minWidth: "3.75rem",
+                        textAlign: "center",
+                      }}
+                      title="Tiempo restante"
+                    >
+                      {formatCountdown(remainingMs)}
+                    </span>
+                  )}
 
-                {/* Per-line actions: pin (📌) to mark "cooking now" — shared to every
-                    cook screen — and strike (✓) when pending / undo (↶) when done.
-                    Dine-in lines belong to the box; takeaway/delivery only exist in the cloud. */}
-                {canChangeLines && (
-                <PermissionGate permission={PERMISSIONS.COMMANDS_UPDATE}>
-                  {!isDone && (
+                  {/* Per-line actions: pin (📌) to mark "cooking now" — shared to every
+                      cook screen — and strike (✓) when pending / undo (↶) when done.
+                      Dine-in lines belong to the box; takeaway/delivery only exist in the cloud. */}
+                  {canChangeLines && (
+                  <PermissionGate permission={PERMISSIONS.COMMANDS_UPDATE}>
+                    {!isDone && (
+                      <button
+                        onClick={() =>
+                          onToggleInProgress(item.open_bill_id, item.id)
+                        }
+                        disabled={isBusy}
+                        title={
+                          isInProgress
+                            ? "Quitar de en progreso"
+                            : "Marcar en progreso"
+                        }
+                        style={{
+                          width: "2.75rem",
+                          height: "2.75rem",
+                          flexShrink: 0,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: "1.25rem",
+                          border: isInProgress
+                            ? "none"
+                            : "1px solid var(--color-border)",
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: isInProgress
+                            ? IN_PROGRESS_ACCENT
+                            : "transparent",
+                          // Grey the icon out when inactive so the filled blue state
+                          // is unmistakable at a glance on a busy board.
+                          filter: isInProgress ? "none" : "grayscale(1) opacity(0.6)",
+                          cursor: isBusy ? "not-allowed" : "pointer",
+                          transition: "all 0.2s ease",
+                        }}
+                      >
+                        📌
+                      </button>
+                    )}
                     <button
                       onClick={() =>
-                        onToggleInProgress(item.open_bill_id, item.id)
+                        isDone
+                          ? onUndoLine(item.open_bill_id, item.id)
+                          : onCompleteLine(item.open_bill_id, item.id)
                       }
                       disabled={isBusy}
-                      title={
-                        isInProgress
-                          ? "Quitar de en progreso"
-                          : "Marcar en progreso"
-                      }
+                      title={isDone ? "Deshacer" : "Marcar lista"}
                       style={{
                         width: "2.75rem",
                         height: "2.75rem",
@@ -345,75 +398,31 @@ export default function CommandCard({
                         alignItems: "center",
                         justifyContent: "center",
                         fontSize: "1.25rem",
-                        border: isInProgress
-                          ? "none"
-                          : "1px solid var(--color-border)",
+                        fontWeight: "bold",
+                        border: isDone
+                          ? "1px solid var(--color-border)"
+                          : "none",
                         borderRadius: "var(--radius-sm)",
-                        backgroundColor: isInProgress
-                          ? IN_PROGRESS_ACCENT
-                          : "transparent",
-                        // Grey the icon out when inactive so the filled blue state
-                        // is unmistakable at a glance on a busy board.
-                        filter: isInProgress ? "none" : "grayscale(1) opacity(0.6)",
+                        backgroundColor: isBusy
+                          ? "var(--color-surface-active)"
+                          : isDone
+                          ? "transparent"
+                          : "var(--color-success)",
+                        color: isDone
+                          ? "var(--color-text-secondary)"
+                          : "white",
                         cursor: isBusy ? "not-allowed" : "pointer",
                         transition: "all 0.2s ease",
                       }}
                     >
-                      📌
+                      {isDone ? "↶" : "✓"}
                     </button>
+                  </PermissionGate>
                   )}
-                  <button
-                    onClick={() =>
-                      isDone
-                        ? onUndoLine(item.open_bill_id, item.id)
-                        : onCompleteLine(item.open_bill_id, item.id)
-                    }
-                    disabled={isBusy}
-                    title={isDone ? "Deshacer" : "Marcar lista"}
-                    style={{
-                      width: "2.75rem",
-                      height: "2.75rem",
-                      flexShrink: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "1.25rem",
-                      fontWeight: "bold",
-                      border: isDone
-                        ? "1px solid var(--color-border)"
-                        : "none",
-                      borderRadius: "var(--radius-sm)",
-                      backgroundColor: isBusy
-                        ? "var(--color-surface-active)"
-                        : isDone
-                        ? "transparent"
-                        : "var(--color-success)",
-                      color: isDone
-                        ? "var(--color-text-secondary)"
-                        : "white",
-                      cursor: isBusy ? "not-allowed" : "pointer",
-                      transition: "all 0.2s ease",
-                    }}
-                  >
-                    {isDone ? "↶" : "✓"}
-                  </button>
-                </PermissionGate>
-                )}
-              </div>
-              <div style={{ paddingLeft: "3.5rem", fontSize: "0.8rem", color: "var(--color-text-secondary)" }}>🕐 {formatKitchenClock(item.created_at)}</div>
-              {item.notes && (
-                <div
-                  style={{
-                    fontSize: "0.9rem",
-                    color: "var(--color-warning)",
-                    fontStyle: "italic",
-                    paddingLeft: "0.5rem",
-                    borderLeft: "3px solid var(--color-warning)",
-                    marginTop: "0.25rem",
-                  }}
-                >
-                  📝 {item.notes}
                 </div>
+              </div>
+              {item.notes && (
+                <div style={NOTE_STYLE}>📝 {item.notes}</div>
               )}
 
               {/* Resolved side dishes (names already resolved by the backend).
@@ -430,23 +439,26 @@ export default function CommandCard({
                     borderLeft: "3px solid var(--color-primary)",
                   }}
                 >
-                  {item.choices.map((c) => (
-                    <span
-                      key={`${c.slot_name}-${c.choice_name}`}
-                      title={c.slot_name}
-                      style={{
-                        fontSize: "0.95rem",
-                        fontWeight: 700,
-                        padding: "0.15rem 0.5rem",
-                        borderRadius: "var(--radius-sm)",
-                        backgroundColor: "var(--color-primary-light)",
-                        color: "var(--color-primary)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {c.choice_name}
-                    </span>
-                  ))}
+                  {item.choices.map((c) => {
+                    const chip = choiceChip(c);
+                    return (
+                      <span
+                        key={`${c.slot_name}-${c.choice_name}`}
+                        title={chip.title}
+                        style={{
+                          fontSize: "0.95rem",
+                          padding: "0.15rem 0.5rem",
+                          borderRadius: "var(--radius-sm)",
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                          maxWidth: "100%",
+                          ...chip.style,
+                        }}
+                      >
+                        {c.choice_name}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               {/* A slot plate's side_dishes are its summed bundles; its choices already say it. */}
@@ -475,7 +487,9 @@ export default function CommandCard({
                           borderRadius: "var(--radius-sm)",
                           backgroundColor: "var(--color-primary-light)",
                           color: "var(--color-primary)",
-                          whiteSpace: "nowrap",
+                          whiteSpace: "normal",
+                          overflowWrap: "anywhere",
+                          maxWidth: "100%",
                         }}
                       >
                         {sd.quantity}× {sd.name}

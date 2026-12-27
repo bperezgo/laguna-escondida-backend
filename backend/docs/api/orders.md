@@ -753,7 +753,7 @@ Returns a specific order with its product details.
       ],
       "choices": [
         { "slot_id": "019a5b10-0000-7000-8000-000000000a01", "slot_name": "Arroz", "choice_id": "019a5b10-0000-7000-8000-000000000b01", "choice_name": "Arroz blanco" },
-        { "slot_id": "019a5b10-0000-7000-8000-000000000a02", "slot_name": "Acompañante", "choice_id": "019a5b10-0000-7000-8000-000000000b04", "choice_name": "Papas" },
+        { "slot_id": "019a5b10-0000-7000-8000-000000000a02", "slot_name": "Acompañante", "choice_id": "019a5b10-0000-7000-8000-000000000b04", "choice_name": "Papas", "is_exception": true },
         { "slot_id": "019a5b10-0000-7000-8000-000000000a03", "slot_name": "Ensalada", "choice_id": "019a5b10-0000-7000-8000-000000000b06", "choice_name": "Ensalada" }
       ]
     }
@@ -765,7 +765,7 @@ Returns a specific order with its product details.
 
 An unpaid agent order with an active payment link also carries `"payment_url": "https://checkout.wompi.co/l/…"`.
 
-A line of a plate with slots carries `choices`, one per slot, with the names it was taken with (or last changed with); renaming or removing a choice afterwards does not change them. The closed-order reads and the kitchen feed (`GET /api/open-bill-products/:area/pending` and `/completed`, and the `open_bill_product.created`/`.updated` SSE events) carry the same `choices` array. A line replicated from a node that predates plate choices has none.
+A line of a plate with slots carries `choices`, one per slot, with the names it was taken with (or last changed with); renaming or removing a choice afterwards does not change them. A choice that was not its slot's default when the line was taken or last changed also carries `"is_exception": true`; the field is present only when true, is decided by the server (a request cannot send it) and stays fixed until the order is next updated, even if the menu's default changes. The closed-order reads and the kitchen feed (`GET /api/open-bill-products/:area/pending` and `/completed`, and the `open_bill_product.created`/`.updated` SSE events) carry the same `choices` array. A line replicated from a node that predates plate choices has none.
 
 ---
 

@@ -15,6 +15,8 @@ export interface ModalProps {
   size?: ModalSize;
   /** Close when the backdrop is clicked (default true) */
   closeOnOverlay?: boolean;
+  /** Lock body scroll while open (default true) */
+  lockScroll?: boolean;
 }
 
 export default function Modal({
@@ -25,6 +27,7 @@ export default function Modal({
   footer,
   size = "md",
   closeOnOverlay = true,
+  lockScroll = true,
 }: ModalProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -39,12 +42,12 @@ export default function Modal({
     };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (lockScroll) document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
+      if (lockScroll) document.body.style.overflow = prevOverflow;
     };
-  }, [open, onClose]);
+  }, [open, onClose, lockScroll]);
 
   if (!mounted || !open) return null;
 

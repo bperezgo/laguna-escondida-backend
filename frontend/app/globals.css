@@ -46,6 +46,11 @@
   --color-neutral-bg: #f1f5f9;
   --color-neutral-text: #475569;
 
+  /* Kitchen plate exceptions and notes: a hue no urgency or line state uses */
+  --color-exception: #6d28d9;
+  --color-exception-text: #6d28d9;
+  --color-exception-light: rgba(109, 40, 217, 0.1);
+
   /* Background colors */
   --color-bg: #f8fafc;
   --color-bg-elevated: #ffffff;
@@ -144,6 +149,10 @@
   --color-danger-text: #f87171;
   --color-neutral-bg: rgba(148, 163, 184, 0.15);
   --color-neutral-text: #cbd5e1;
+
+  --color-exception: #7c3aed;
+  --color-exception-text: #c4b5fd;
+  --color-exception-light: rgba(139, 92, 246, 0.2);
 
   /* Backgrounds */
   --color-bg: #0f172a;

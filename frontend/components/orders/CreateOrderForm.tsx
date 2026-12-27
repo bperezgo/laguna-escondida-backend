@@ -33,6 +33,12 @@ import {
   type DeliveryPin,
   type OrderContact,
 } from "@/lib/orders/orderTypePayload";
+import {
+  exitWarningCopy,
+  needsExitWarning,
+  newOrderHasChanges,
+} from "@/lib/orders/unsavedChanges";
+import UnsavedChangesModal from "./UnsavedChangesModal";
 import { orderErrorMessage } from "@/lib/orders/orderErrors";
 import OrderTypeSection, { unavailableReason } from "./OrderTypeSection";
 import { useDeliveryPinCheck } from "./useDeliveryPinCheck";
@@ -115,10 +121,25 @@ export default function CreateOrderForm({
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // Esc to close + body scroll lock (mirrors the Modal primitive)
+  const [showExitWarning, setShowExitWarning] = useState(false);
+  const hasUnsavedChanges = newOrderHasChanges({
+    identifier: temporalIdentifier,
+    orderType,
+    descriptor,
+    lineCount: selectedProducts.size,
+    contact,
+  });
+
+  const requestClose = useCallback(() => {
+    if (needsExitWarning("close", hasUnsavedChanges)) setShowExitWarning(true);
+    else onClose();
+  }, [hasUnsavedChanges, onClose]);
+
+  // Esc to close + body scroll lock (mirrors the Modal primitive). Esc is a no-op
+  // while the unsaved-changes warning is open, which handles it itself.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !showExitWarning) requestClose();
     };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
@@ -127,7 +148,18 @@ export default function CreateOrderForm({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [onClose]);
+  }, [requestClose, showExitWarning]);
+
+  const exitWarning = exitWarningCopy("close-create");
+  const unsavedChangesWarning = (
+    <UnsavedChangesModal
+      open={showExitWarning}
+      message={exitWarning.message}
+      confirmLabel={exitWarning.confirmLabel}
+      onKeepEditing={() => setShowExitWarning(false)}
+      onDiscard={onClose}
+    />
+  );
 
   // Waiters can't read availability; for them the backend's refusal is the only signal.
   useEffect(() => {
@@ -504,28 +536,390 @@ export default function CreateOrderForm({
   // ───────────────────────────── Mobile (Option B) ─────────────────────────────
   if (isMobile) {
     return (
+      <>
+        <div
+          inert={showExitWarning}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "var(--color-overlay)",
+            display: "flex",
+            zIndex: 1000,
+          }}
+          onClick={requestClose}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: "var(--color-surface)",
+              width: "100%",
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {/* Header */}
+            <header
+              style={{
+                flex: "none",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
+                padding: "0.75rem 0.875rem",
+                borderBottom: "1px solid var(--color-border)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={requestClose}
+                title="Volver"
+                style={{
+                  width: "38px",
+                  height: "38px",
+                  flex: "none",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--color-border)",
+                  backgroundColor: "var(--color-surface)",
+                  color: "var(--color-text-secondary)",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: "1.2rem",
+                  fontWeight: 800,
+                  letterSpacing: "-0.01em",
+                  color: "var(--color-text-primary)",
+                }}
+              >
+                Nueva Orden
+              </h2>
+            </header>
+
+            {/* Segmented control */}
+            <div
+              style={{
+                flex: "none",
+                display: "flex",
+                gap: "4px",
+                margin: "0.6rem 0.875rem",
+                padding: "4px",
+                backgroundColor: "var(--color-bg)",
+                borderRadius: "var(--radius-md)",
+              }}
+            >
+              {(["menu", "order"] as const).map((v) => {
+                const on = mobileView === v;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setMobileView(v)}
+                    style={{
+                      flex: 1,
+                      border: "none",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      fontSize: "0.9rem",
+                      fontWeight: 700,
+                      padding: "0.55rem",
+                      borderRadius: "var(--radius-sm)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "0.4rem",
+                      backgroundColor: on ? "var(--color-surface)" : "transparent",
+                      color: on
+                        ? "var(--color-text-primary)"
+                        : "var(--color-text-secondary)",
+                      boxShadow: on ? "var(--shadow-sm)" : "none",
+                    }}
+                  >
+                    {v === "menu" ? "Menú" : "Pedido"}
+                    {v === "order" && orderCount > 0 && (
+                      <span
+                        style={{
+                          backgroundColor: "var(--color-primary)",
+                          color: "white",
+                          fontSize: "0.7rem",
+                          fontWeight: 800,
+                          minWidth: "18px",
+                          height: "18px",
+                          padding: "0 5px",
+                          borderRadius: "999px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {orderCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {error && (
+              <div
+                style={{
+                  flex: "none",
+                  margin: "0 0.875rem 0.5rem",
+                  padding: "0.625rem 0.875rem",
+                  backgroundColor: "var(--color-danger-light)",
+                  border: "1px solid var(--color-danger)",
+                  borderRadius: "var(--radius-md)",
+                  color: "var(--color-danger)",
+                  fontWeight: 500,
+                  fontSize: "0.85rem",
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmit}
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                minHeight: 0,
+              }}
+            >
+              {mobileView === "menu" ? (
+                <>
+                  {/* Search */}
+                  <div style={{ flex: "none", padding: "0 0.875rem 0.6rem" }}>
+                    <Input
+                      type="search"
+                      placeholder="Buscar producto..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                  {/* Category pills */}
+                  {categories.length > 0 && (
+                    <div style={{ flex: "none", padding: "0 0.875rem 0.6rem" }}>
+                      <CategoryPills
+                        categories={categories}
+                        active={selectedCategory}
+                        onChange={setSelectedCategory}
+                        compact
+                      />
+                    </div>
+                  )}
+                  {/* Product grid (2-col) */}
+                  <div
+                    style={{
+                      flex: 1,
+                      overflowY: "auto",
+                      minHeight: 0,
+                      padding: "0 0.875rem 0.875rem",
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gridAutoRows: "min-content",
+                      gap: "0.6rem",
+                    }}
+                  >
+                    {isLoading ? (
+                      <div
+                        style={{
+                          gridColumn: "1 / -1",
+                          padding: "2.5rem",
+                          textAlign: "center",
+                          color: "var(--color-text-secondary)",
+                        }}
+                      >
+                        Cargando productos...
+                      </div>
+                    ) : filteredProducts.length === 0 ? (
+                      <div
+                        style={{
+                          gridColumn: "1 / -1",
+                          padding: "2.5rem",
+                          textAlign: "center",
+                          color: "var(--color-text-secondary)",
+                        }}
+                      >
+                        No se encontraron productos
+                      </div>
+                    ) : (
+                      filteredProducts.map((product) => (
+                        <ProductCard
+                          key={product.id}
+                          product={product}
+                          qtyInOrder={qtyInOrderFor(product.id)}
+                          inOrder={productInOrder(product.id)}
+                          onAdd={handleProductSelect}
+                        />
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Order details */}
+                  <div
+                    style={{
+                      flex: "none",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.75rem",
+                      padding: "0 0.875rem 0.6rem",
+                      maxHeight: "60%",
+                      overflowY: "auto",
+                    }}
+                  >
+                    {orderDetailsFields}
+                  </div>
+                  {/* Items */}
+                  <div
+                    style={{
+                      flex: 1,
+                      overflowY: "auto",
+                      minHeight: 0,
+                      padding: "0 0.875rem",
+                    }}
+                  >
+                    {orderCount === 0 ? (
+                      <div
+                        style={{
+                          padding: "2.5rem 1rem",
+                          textAlign: "center",
+                          color: "var(--color-text-muted)",
+                          fontSize: "0.9rem",
+                        }}
+                      >
+                        Toca <strong>Menú</strong> para agregar productos.
+                      </div>
+                    ) : (
+                      selectedProductsArray.map((item) => (
+                        <OrderLineItem
+                          key={item.lineItemId}
+                          item={{
+                            ...item,
+                            optionSlots: optionSlots.get(item.product.id),
+                          }}
+                          onQuantityChange={handleQuantityChange}
+                          onNotesChange={handleNotesChange}
+                          onRemove={handleRemove}
+                          onChoiceChange={handleChoiceChange}
+                          focusSignal={
+                            focusLineItemId === item.lineItemId ? focusNonce : 0
+                          }
+                        />
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* Footer: total + submit */}
+              <div
+                style={{
+                  flex: "none",
+                  borderTop: "1px solid var(--color-border)",
+                  padding: "0.75rem 0.875rem 0.9rem",
+                  backgroundColor: "var(--color-bg)",
+                }}
+              >
+                {deliveryFeeRow}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    marginBottom: "0.6rem",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "0.95rem",
+                      fontWeight: 700,
+                      color: "var(--color-text-primary)",
+                    }}
+                  >
+                    Total
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "1.35rem",
+                      fontWeight: 800,
+                      color: "var(--color-primary)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {formatMoney(orderTotal)}
+                  </span>
+                </div>
+                {pendingWeightHint}
+                {orderTypeHint}
+                <Button type="submit" fullWidth size="lg" disabled={!canSubmit} leftIcon={sendIcon}>
+                  {isSubmitting ? "Creando..." : "Crear Orden"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+        {unsavedChangesWarning}
+      </>
+    );
+  }
+
+  // ───────────────────────────── Desktop (two-pane POS) ─────────────────────────
+  return (
+    <>
       <div
+        inert={showExitWarning}
         style={{
           position: "fixed",
           inset: 0,
           backgroundColor: "var(--color-overlay)",
           display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           zIndex: 1000,
+          padding: "1rem",
         }}
-        onClick={onClose}
+        onClick={requestClose}
       >
         <div
           role="dialog"
           aria-modal="true"
-          onClick={(e) => e.stopPropagation()}
           style={{
             backgroundColor: "var(--color-surface)",
-            width: "100%",
-            height: "100%",
+            borderRadius: "var(--radius-lg)",
+            width: "min(1280px, 96vw)",
+            height: "92vh",
+            maxHeight: "92vh",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
+            boxShadow: "var(--shadow-xl)",
+            border: "1px solid var(--color-border)",
           }}
+          onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
           <header
@@ -533,18 +927,19 @@ export default function CreateOrderForm({
               flex: "none",
               display: "flex",
               alignItems: "center",
-              gap: "0.75rem",
-              padding: "0.75rem 0.875rem",
+              gap: "0.875rem",
+              padding: "0.875rem 1.25rem",
               borderBottom: "1px solid var(--color-border)",
+              backgroundColor: "var(--color-surface)",
             }}
           >
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               title="Volver"
               style={{
-                width: "38px",
-                height: "38px",
+                width: "42px",
+                height: "42px",
                 flex: "none",
                 borderRadius: "var(--radius-md)",
                 border: "1px solid var(--color-border)",
@@ -557,8 +952,8 @@ export default function CreateOrderForm({
               }}
             >
               <svg
-                width="19"
-                height="19"
+                width="20"
+                height="20"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -572,7 +967,7 @@ export default function CreateOrderForm({
             <h2
               style={{
                 margin: 0,
-                fontSize: "1.2rem",
+                fontSize: "1.25rem",
                 fontWeight: 800,
                 letterSpacing: "-0.01em",
                 color: "var(--color-text-primary)",
@@ -582,601 +977,246 @@ export default function CreateOrderForm({
             </h2>
           </header>
 
-          {/* Segmented control */}
-          <div
-            style={{
-              flex: "none",
-              display: "flex",
-              gap: "4px",
-              margin: "0.6rem 0.875rem",
-              padding: "4px",
-              backgroundColor: "var(--color-bg)",
-              borderRadius: "var(--radius-md)",
-            }}
-          >
-            {(["menu", "order"] as const).map((v) => {
-              const on = mobileView === v;
-              return (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setMobileView(v)}
-                  style={{
-                    flex: 1,
-                    border: "none",
-                    cursor: "pointer",
-                    fontFamily: "inherit",
-                    fontSize: "0.9rem",
-                    fontWeight: 700,
-                    padding: "0.55rem",
-                    borderRadius: "var(--radius-sm)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "0.4rem",
-                    backgroundColor: on ? "var(--color-surface)" : "transparent",
-                    color: on
-                      ? "var(--color-text-primary)"
-                      : "var(--color-text-secondary)",
-                    boxShadow: on ? "var(--shadow-sm)" : "none",
-                  }}
-                >
-                  {v === "menu" ? "Menú" : "Pedido"}
-                  {v === "order" && orderCount > 0 && (
-                    <span
-                      style={{
-                        backgroundColor: "var(--color-primary)",
-                        color: "white",
-                        fontSize: "0.7rem",
-                        fontWeight: 800,
-                        minWidth: "18px",
-                        height: "18px",
-                        padding: "0 5px",
-                        borderRadius: "999px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {orderCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
           {error && (
             <div
               style={{
                 flex: "none",
-                margin: "0 0.875rem 0.5rem",
-                padding: "0.625rem 0.875rem",
+                padding: "0.75rem 1.25rem",
                 backgroundColor: "var(--color-danger-light)",
-                border: "1px solid var(--color-danger)",
-                borderRadius: "var(--radius-md)",
+                borderBottom: "1px solid var(--color-danger)",
                 color: "var(--color-danger)",
                 fontWeight: 500,
-                fontSize: "0.85rem",
               }}
             >
               {error}
             </div>
           )}
 
+          {/* Two-pane body */}
           <form
             onSubmit={handleSubmit}
-            style={{
-              flex: 1,
-              display: "flex",
-              flexDirection: "column",
-              minHeight: 0,
-            }}
+            style={{ flex: 1, display: "flex", minHeight: 0 }}
           >
-            {mobileView === "menu" ? (
-              <>
-                {/* Search */}
-                <div style={{ flex: "none", padding: "0 0.875rem 0.6rem" }}>
-                  <Input
-                    type="search"
-                    placeholder="Buscar producto..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                </div>
-                {/* Category pills */}
-                {categories.length > 0 && (
-                  <div style={{ flex: "none", padding: "0 0.875rem 0.6rem" }}>
-                    <CategoryPills
-                      categories={categories}
-                      active={selectedCategory}
-                      onChange={setSelectedCategory}
-                      compact
-                    />
-                  </div>
-                )}
-                {/* Product grid (2-col) */}
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    minHeight: 0,
-                    padding: "0 0.875rem 0.875rem",
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gridAutoRows: "min-content",
-                    gap: "0.6rem",
-                  }}
-                >
-                  {isLoading ? (
-                    <div
-                      style={{
-                        gridColumn: "1 / -1",
-                        padding: "2.5rem",
-                        textAlign: "center",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
-                      Cargando productos...
-                    </div>
-                  ) : filteredProducts.length === 0 ? (
-                    <div
-                      style={{
-                        gridColumn: "1 / -1",
-                        padding: "2.5rem",
-                        textAlign: "center",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
-                      No se encontraron productos
-                    </div>
-                  ) : (
-                    filteredProducts.map((product) => (
-                      <ProductCard
-                        key={product.id}
-                        product={product}
-                        qtyInOrder={qtyInOrderFor(product.id)}
-                        inOrder={productInOrder(product.id)}
-                        onAdd={handleProductSelect}
-                      />
-                    ))
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                {/* Order details */}
-                <div
-                  style={{
-                    flex: "none",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.75rem",
-                    padding: "0 0.875rem 0.6rem",
-                    maxHeight: "60%",
-                    overflowY: "auto",
-                  }}
-                >
-                  {orderDetailsFields}
-                </div>
-                {/* Items */}
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    minHeight: 0,
-                    padding: "0 0.875rem",
-                  }}
-                >
-                  {orderCount === 0 ? (
-                    <div
-                      style={{
-                        padding: "2.5rem 1rem",
-                        textAlign: "center",
-                        color: "var(--color-text-muted)",
-                        fontSize: "0.9rem",
-                      }}
-                    >
-                      Toca <strong>Menú</strong> para agregar productos.
-                    </div>
-                  ) : (
-                    selectedProductsArray.map((item) => (
-                      <OrderLineItem
-                        key={item.lineItemId}
-                        item={{
-                          ...item,
-                          optionSlots: optionSlots.get(item.product.id),
-                        }}
-                        onQuantityChange={handleQuantityChange}
-                        onNotesChange={handleNotesChange}
-                        onRemove={handleRemove}
-                        onChoiceChange={handleChoiceChange}
-                        focusSignal={
-                          focusLineItemId === item.lineItemId ? focusNonce : 0
-                        }
-                      />
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* Footer: total + submit */}
-            <div
-              style={{
-                flex: "none",
-                borderTop: "1px solid var(--color-border)",
-                padding: "0.75rem 0.875rem 0.9rem",
-                backgroundColor: "var(--color-bg)",
-              }}
-            >
-              {deliveryFeeRow}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "baseline",
-                  marginBottom: "0.6rem",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.95rem",
-                    fontWeight: 700,
-                    color: "var(--color-text-primary)",
-                  }}
-                >
-                  Total
-                </span>
-                <span
-                  style={{
-                    fontSize: "1.35rem",
-                    fontWeight: 800,
-                    color: "var(--color-primary)",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  {formatMoney(orderTotal)}
-                </span>
-              </div>
-              {pendingWeightHint}
-              {orderTypeHint}
-              <Button type="submit" fullWidth size="lg" disabled={!canSubmit} leftIcon={sendIcon}>
-                {isSubmitting ? "Creando..." : "Crear Orden"}
-              </Button>
-            </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  // ───────────────────────────── Desktop (two-pane POS) ─────────────────────────
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "var(--color-overlay)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1000,
-        padding: "1rem",
-      }}
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        style={{
-          backgroundColor: "var(--color-surface)",
-          borderRadius: "var(--radius-lg)",
-          width: "min(1280px, 96vw)",
-          height: "92vh",
-          maxHeight: "92vh",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          boxShadow: "var(--shadow-xl)",
-          border: "1px solid var(--color-border)",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <header
-          style={{
-            flex: "none",
-            display: "flex",
-            alignItems: "center",
-            gap: "0.875rem",
-            padding: "0.875rem 1.25rem",
-            borderBottom: "1px solid var(--color-border)",
-            backgroundColor: "var(--color-surface)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={onClose}
-            title="Volver"
-            style={{
-              width: "42px",
-              height: "42px",
-              flex: "none",
-              borderRadius: "var(--radius-md)",
-              border: "1px solid var(--color-border)",
-              backgroundColor: "var(--color-surface)",
-              color: "var(--color-text-secondary)",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-          <h2
-            style={{
-              margin: 0,
-              fontSize: "1.25rem",
-              fontWeight: 800,
-              letterSpacing: "-0.01em",
-              color: "var(--color-text-primary)",
-            }}
-          >
-            Nueva Orden
-          </h2>
-        </header>
-
-        {error && (
-          <div
-            style={{
-              flex: "none",
-              padding: "0.75rem 1.25rem",
-              backgroundColor: "var(--color-danger-light)",
-              borderBottom: "1px solid var(--color-danger)",
-              color: "var(--color-danger)",
-              fontWeight: 500,
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {/* Two-pane body */}
-        <form
-          onSubmit={handleSubmit}
-          style={{ flex: 1, display: "flex", minHeight: 0 }}
-        >
-          {/* Left: menu */}
-          <section
-            style={{
-              flex: 1,
-              minWidth: 0,
-              display: "flex",
-              flexDirection: "column",
-              padding: "1.125rem 1.25rem",
-            }}
-          >
-            {/* Search + category pills */}
-            <div style={{ flex: "none", marginBottom: "1rem" }}>
-              <Input
-                type="search"
-                placeholder="Buscar productos..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              <div style={{ marginTop: "0.875rem" }}>
-                <CategoryPills
-                  categories={categories}
-                  active={selectedCategory}
-                  onChange={setSelectedCategory}
-                  compact={false}
-                />
-              </div>
-            </div>
-
-            {/* Product grid */}
-            <div
+            {/* Left: menu */}
+            <section
               style={{
                 flex: 1,
-                overflowY: "auto",
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
-                gridAutoRows: "min-content",
-                gap: "1rem",
-                paddingBottom: "0.25rem",
-              }}
-            >
-              {isLoading ? (
-                <div
-                  style={{
-                    gridColumn: "1 / -1",
-                    padding: "3rem",
-                    textAlign: "center",
-                    color: "var(--color-text-secondary)",
-                  }}
-                >
-                  Cargando productos...
-                </div>
-              ) : filteredProducts.length === 0 ? (
-                <div
-                  style={{
-                    gridColumn: "1 / -1",
-                    padding: "3rem",
-                    textAlign: "center",
-                    color: "var(--color-text-secondary)",
-                  }}
-                >
-                  No se encontraron productos
-                </div>
-              ) : (
-                filteredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    qtyInOrder={qtyInOrderFor(product.id)}
-                    inOrder={productInOrder(product.id)}
-                    onAdd={handleProductSelect}
-                    showPhoto
-                  />
-                ))
-              )}
-            </div>
-          </section>
-
-          {/* Right: order sidebar */}
-          <aside
-            style={{
-              width: "360px",
-              flex: "none",
-              display: "flex",
-              flexDirection: "column",
-              borderLeft: "1px solid var(--color-border)",
-              backgroundColor: "var(--color-surface)",
-              minHeight: 0,
-            }}
-          >
-            {/* Sidebar header */}
-            <div
-              style={{
-                flex: "none",
-                padding: "1.125rem 1.25rem 0.875rem",
-                borderBottom: "1px solid var(--color-border)",
+                minWidth: 0,
                 display: "flex",
                 flexDirection: "column",
-                gap: "0.75rem",
-                maxHeight: "60%",
-                overflowY: "auto",
+                padding: "1.125rem 1.25rem",
               }}
             >
+              {/* Search + category pills */}
+              <div style={{ flex: "none", marginBottom: "1rem" }}>
+                <Input
+                  type="search"
+                  placeholder="Buscar productos..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <div style={{ marginTop: "0.875rem" }}>
+                  <CategoryPills
+                    categories={categories}
+                    active={selectedCategory}
+                    onChange={setSelectedCategory}
+                    compact={false}
+                  />
+                </div>
+              </div>
+
+              {/* Product grid */}
               <div
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
+                  flex: 1,
+                  overflowY: "auto",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                  gridAutoRows: "min-content",
+                  gap: "1rem",
+                  paddingBottom: "0.25rem",
                 }}
               >
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: "1.05rem",
-                    fontWeight: 700,
-                    color: "var(--color-text-primary)",
-                  }}
-                >
-                  Pedido actual
-                </h3>
-                <span
-                  style={{
-                    fontSize: "0.8rem",
-                    color: "var(--color-text-secondary)",
-                  }}
-                >
-                  {orderCount} {orderCount === 1 ? "producto" : "productos"}
-                </span>
+                {isLoading ? (
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      padding: "3rem",
+                      textAlign: "center",
+                      color: "var(--color-text-secondary)",
+                    }}
+                  >
+                    Cargando productos...
+                  </div>
+                ) : filteredProducts.length === 0 ? (
+                  <div
+                    style={{
+                      gridColumn: "1 / -1",
+                      padding: "3rem",
+                      textAlign: "center",
+                      color: "var(--color-text-secondary)",
+                    }}
+                  >
+                    No se encontraron productos
+                  </div>
+                ) : (
+                  filteredProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      qtyInOrder={qtyInOrderFor(product.id)}
+                      inOrder={productInOrder(product.id)}
+                      onAdd={handleProductSelect}
+                      showPhoto
+                    />
+                  ))
+                )}
               </div>
-              {orderDetailsFields}
-            </div>
+            </section>
 
-            {/* Items */}
-            <div
+            {/* Right: order sidebar */}
+            <aside
               style={{
-                flex: 1,
-                overflowY: "auto",
-                padding: "0.5rem 1rem",
+                width: "360px",
+                flex: "none",
+                display: "flex",
+                flexDirection: "column",
+                borderLeft: "1px solid var(--color-border)",
+                backgroundColor: "var(--color-surface)",
                 minHeight: 0,
               }}
             >
-              {orderCount === 0 ? (
-                <div
-                  style={{
-                    padding: "2.5rem 1rem",
-                    textAlign: "center",
-                    color: "var(--color-text-muted)",
-                    fontSize: "0.9rem",
-                  }}
-                >
-                  Toca un producto para agregarlo al pedido.
-                </div>
-              ) : (
-                selectedProductsArray.map((item) => (
-                  <OrderLineItem
-                    key={item.lineItemId}
-                    item={{
-                      ...item,
-                      optionSlots: optionSlots.get(item.product.id),
-                    }}
-                    onQuantityChange={handleQuantityChange}
-                    onNotesChange={handleNotesChange}
-                    onRemove={handleRemove}
-                    onChoiceChange={handleChoiceChange}
-                    focusSignal={
-                      focusLineItemId === item.lineItemId ? focusNonce : 0
-                    }
-                  />
-                ))
-              )}
-            </div>
-
-            {/* Footer: total + submit */}
-            <div
-              style={{
-                flex: "none",
-                borderTop: "1px solid var(--color-border)",
-                padding: "1rem 1.25rem 1.125rem",
-                backgroundColor: "var(--color-bg)",
-              }}
-            >
-              {deliveryFeeRow}
+              {/* Sidebar header */}
               <div
                 style={{
+                  flex: "none",
+                  padding: "1.125rem 1.25rem 0.875rem",
+                  borderBottom: "1px solid var(--color-border)",
                   display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "baseline",
-                  marginBottom: "0.875rem",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                  maxHeight: "60%",
+                  overflowY: "auto",
                 }}
               >
-                <span
+                <div
                   style={{
-                    fontSize: "1rem",
-                    fontWeight: 700,
-                    color: "var(--color-text-primary)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
                   }}
                 >
-                  Total
-                </span>
-                <span
-                  style={{
-                    fontSize: "1.4rem",
-                    fontWeight: 800,
-                    color: "var(--color-primary)",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  {formatMoney(orderTotal)}
-                </span>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "1.05rem",
+                      fontWeight: 700,
+                      color: "var(--color-text-primary)",
+                    }}
+                  >
+                    Pedido actual
+                  </h3>
+                  <span
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--color-text-secondary)",
+                    }}
+                  >
+                    {orderCount} {orderCount === 1 ? "producto" : "productos"}
+                  </span>
+                </div>
+                {orderDetailsFields}
               </div>
-              {pendingWeightHint}
-              {orderTypeHint}
-              <Button type="submit" fullWidth size="lg" disabled={!canSubmit} leftIcon={sendIcon}>
-                {isSubmitting ? "Creando..." : "Crear Orden"}
-              </Button>
-            </div>
-          </aside>
-        </form>
+
+              {/* Items */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: "auto",
+                  padding: "0.5rem 1rem",
+                  minHeight: 0,
+                }}
+              >
+                {orderCount === 0 ? (
+                  <div
+                    style={{
+                      padding: "2.5rem 1rem",
+                      textAlign: "center",
+                      color: "var(--color-text-muted)",
+                      fontSize: "0.9rem",
+                    }}
+                  >
+                    Toca un producto para agregarlo al pedido.
+                  </div>
+                ) : (
+                  selectedProductsArray.map((item) => (
+                    <OrderLineItem
+                      key={item.lineItemId}
+                      item={{
+                        ...item,
+                        optionSlots: optionSlots.get(item.product.id),
+                      }}
+                      onQuantityChange={handleQuantityChange}
+                      onNotesChange={handleNotesChange}
+                      onRemove={handleRemove}
+                      onChoiceChange={handleChoiceChange}
+                      focusSignal={
+                        focusLineItemId === item.lineItemId ? focusNonce : 0
+                      }
+                    />
+                  ))
+                )}
+              </div>
+
+              {/* Footer: total + submit */}
+              <div
+                style={{
+                  flex: "none",
+                  borderTop: "1px solid var(--color-border)",
+                  padding: "1rem 1.25rem 1.125rem",
+                  backgroundColor: "var(--color-bg)",
+                }}
+              >
+                {deliveryFeeRow}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    marginBottom: "0.875rem",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "1rem",
+                      fontWeight: 700,
+                      color: "var(--color-text-primary)",
+                    }}
+                  >
+                    Total
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "1.4rem",
+                      fontWeight: 800,
+                      color: "var(--color-primary)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {formatMoney(orderTotal)}
+                  </span>
+                </div>
+                {pendingWeightHint}
+                {orderTypeHint}
+                <Button type="submit" fullWidth size="lg" disabled={!canSubmit} leftIcon={sendIcon}>
+                  {isSubmitting ? "Creando..." : "Crear Orden"}
+                </Button>
+              </div>
+            </aside>
+          </form>
+        </div>
       </div>
-    </div>
+      {unsavedChangesWarning}
+    </>
   );
 }

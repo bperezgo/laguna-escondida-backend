@@ -661,7 +661,10 @@ func resolveChoices(product *dto.Product, slots []dto.PlateOptionSlot, choiceIDs
 		if choice == nil {
 			return nil, nil, fmt.Errorf("%w: the %q slot of %s has no default", orderError.ErrInvalidLineChoice, slot.Name, product.Name)
 		}
-		choices = append(choices, dto.LineChoice{SlotID: slot.ID, SlotName: slot.Name, ChoiceID: choice.ID, ChoiceName: choice.Name})
+		choices = append(choices, dto.LineChoice{
+			SlotID: slot.ID, SlotName: slot.Name, ChoiceID: choice.ID, ChoiceName: choice.Name,
+			IsException: !choice.IsDefault,
+		})
 		for _, it := range choice.Items {
 			qtyByIngredient[it.IngredientProductID] += it.Quantity
 		}

@@ -16,12 +16,15 @@ import type {
   OrderType,
 } from "@/types/commandItem";
 import { useNow } from "@/lib/kitchen/useNow";
-import { KITCHEN_GRID_COLUMNS } from "@/lib/kitchen/boardLayout";
+import { KITCHEN_CARD_WIDTH } from "@/lib/kitchen/boardLayout";
 import {
-  summarizeOffscreen,
-  type OffscreenDirection,
-} from "@/lib/kitchen/offscreen";
-import OffscreenCommandsBar from "./OffscreenCommandsBar";
+  cutOffCards,
+  nextScrollLeft,
+  type BoardSide,
+} from "@/lib/kitchen/boardScroll";
+import { summarizeOffscreen } from "@/lib/kitchen/offscreen";
+import BoardSideArrow from "./BoardSideArrow";
+import styles from "./KitchenBoard.module.css";
 import { redirectIfSessionEnded } from "@/lib/api/session";
 import { usePermissions } from "@/lib/permissions";
 import {
@@ -52,6 +55,24 @@ function raiseAlert(alert: NewOrderAlert) {
 // How long a fully-completed comanda flashes "✓ Lista" before it leaves the board.
 const READY_FLASH_MS = 3000;
 
+function readBoard(scroller: HTMLDivElement) {
+  return {
+    view: { scrollLeft: scroller.scrollLeft, width: scroller.clientWidth },
+    // offsetLeft is relative to the scroller, which is positioned.
+    cards: Array.from(scroller.children, (child) => {
+      const card = child as HTMLElement;
+      return {
+        id: card.dataset.commandId!,
+        left: card.offsetLeft,
+        width: card.offsetWidth,
+      };
+    }),
+  };
+}
+
+const sameIds = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
 // Grouped command structure for display (derived from open bill products)
 export interface GroupedCommand {
   id: string; // temporal_identifier used as group ID
@@ -75,7 +96,7 @@ export interface GroupedCommand {
     completed_at?: string | null;
     // Resolved side dishes (names already resolved by the backend).
     side_dishes?: { name: string; quantity: number }[];
-    choices?: { slot_name: string; choice_name: string }[];
+    choices?: { slot_name: string; choice_name: string; is_exception?: boolean }[];
   }[];
   created_at: string;
 }
@@ -157,58 +178,63 @@ export default function KitchenCommandView() {
     return grouped;
   }, [products]);
 
-  const cardElsRef = useRef(new Map<string, HTMLDivElement>());
-  const [offscreen, setOffscreen] = useState<Map<string, OffscreenDirection>>(
-    () => new Map()
-  );
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [cutOff, setCutOff] = useState<Record<BoardSide, string[]>>({
+    left: [],
+    right: [],
+  });
   const commandIdsKey = commands.map((c) => c.id).join("|");
 
+  // Re-attaches when the card set changes, which also covers the row mounting.
   useEffect(() => {
-    // The first callback reports every observed card, so it starts from an
-    // empty map and drops cards that left the board. -56px: a card hidden
-    // behind the bar counts as off screen.
-    let first = true;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const fresh = first;
-        first = false;
-        setOffscreen((prev) => {
-          const next = fresh ? new Map<string, OffscreenDirection>() : new Map(prev);
-          for (const entry of entries) {
-            const id = (entry.target as HTMLElement).dataset.commandId;
-            if (!id) continue;
-            if (entry.isIntersecting) next.delete(id);
-            else next.set(id, entry.boundingClientRect.top < 0 ? "above" : "below");
-          }
-          return next;
-        });
-      },
-      { root: null, rootMargin: "0px 0px -56px 0px", threshold: 0 }
-    );
-    cardElsRef.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const { view, cards } = readBoard(scroller);
+      const next = cutOffCards(view, cards);
+      setCutOff((prev) =>
+        sameIds(prev.left, next.left) && sameIds(prev.right, next.right)
+          ? prev
+          : next
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(scroller);
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      scroller.removeEventListener("scroll", schedule);
+    };
   }, [commandIdsKey]);
 
-  const offscreenSummary = useMemo(
-    () =>
+  const sideSummaries = useMemo(() => {
+    const summarize = (ids: string[]) =>
       summarizeOffscreen(
-        commands
-          .filter((c) => offscreen.has(c.id))
-          .map((c) => ({
-            id: c.id,
-            temporal_identifier: c.temporal_identifier,
-            direction: offscreen.get(c.id)!,
-            items: c.items,
-          })),
+        commands.filter((c) => ids.includes(c.id)),
         now
-      ),
-    [commands, offscreen, now]
-  );
+      );
+    return { left: summarize(cutOff.left), right: summarize(cutOff.right) };
+  }, [commands, cutOff, now]);
 
-  const scrollToCommand = (id: string) =>
-    cardElsRef.current
-      .get(id)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const scrollBoard = (side: BoardSide) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const { view, cards } = readBoard(scroller);
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    scroller.scrollTo({
+      left: nextScrollLeft(view, cards, side),
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+  };
 
   // In-progress lines aggregated by product for the top "En Progreso" strip. Grouped
   // by product_name (the SSE payload carries no product_id), summing quantity and
@@ -541,7 +567,7 @@ export default function KitchenCommandView() {
       style={{
         minHeight: "100vh",
         backgroundColor: "var(--color-bg)",
-        padding: "1rem 1rem 5rem 1rem",
+        padding: "1rem",
       }}
     >
       <div
@@ -709,41 +735,52 @@ export default function KitchenCommandView() {
             tables. Only shows when at least one line is pinned. */}
         <InProgressStrip groups={inProgressGroups} now={now} />
 
-        {/* Commands Grid */}
+        {/* Commands row */}
         {commands.length > 0 && (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: KITCHEN_GRID_COLUMNS,
-              gap: "1.25rem",
-            }}
-          >
-            {commands.map((command) => (
-              <div
-                key={command.id}
-                data-command-id={command.id}
-                ref={(el) => {
-                  if (el) cardElsRef.current.set(command.id, el);
-                  else cardElsRef.current.delete(command.id);
-                }}
-                style={{ minWidth: 0 }}
-              >
-                <CommandCard
-                  command={command}
-                  onCompleteLine={handleCompleteLine}
-                  onUndoLine={handleUndoLine}
-                  onToggleInProgress={handleToggleInProgress}
-                  completingIds={completingIds}
-                  isReady={readyGroups.has(command.id)}
-                  now={now}
-                />
-              </div>
-            ))}
+          <div className={styles.board}>
+            <div className={styles.slot}>
+              <BoardSideArrow
+                side="left"
+                summary={sideSummaries.left}
+                onScroll={scrollBoard}
+              />
+            </div>
+            <div
+              ref={scrollerRef}
+              className={styles.row}
+              role="region"
+              aria-label="Comandas pendientes"
+              tabIndex={0}
+            >
+              {commands.map((command) => (
+                <div
+                  key={command.id}
+                  data-command-id={command.id}
+                  className={styles.card}
+                  style={{ flex: `0 0 ${KITCHEN_CARD_WIDTH}` }}
+                >
+                  <CommandCard
+                    command={command}
+                    onCompleteLine={handleCompleteLine}
+                    onUndoLine={handleUndoLine}
+                    onToggleInProgress={handleToggleInProgress}
+                    completingIds={completingIds}
+                    isReady={readyGroups.has(command.id)}
+                    now={now}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className={styles.slot}>
+              <BoardSideArrow
+                side="right"
+                summary={sideSummaries.right}
+                onScroll={scrollBoard}
+              />
+            </div>
           </div>
         )}
       </div>
-
-      <OffscreenCommandsBar summary={offscreenSummary} onGo={scrollToCommand} />
 
       {/* Animations */}
       <style jsx global>{`
