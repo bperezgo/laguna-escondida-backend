@@ -15,9 +15,8 @@ const line = (m: number, status: OpenBillProductStatus = "created") => ({
 
 const card = (
   id: string,
-  direction: OffscreenCard["direction"],
   items: OffscreenCard["items"]
-): OffscreenCard => ({ id, temporal_identifier: `Mesa ${id}`, direction, items });
+): OffscreenCard => ({ id, temporal_identifier: `Mesa ${id}`, items });
 
 test("no cards", () => {
   assert.equal(summarizeOffscreen([], now), null);
@@ -25,7 +24,7 @@ test("no cards", () => {
 
 test("four cards fit, two do not", () => {
   const summary = summarizeOffscreen(
-    [card("a", "below", [line(10)]), card("b", "below", [line(25)])],
+    [card("a", [line(10)]), card("b", [line(25)])],
     now
   );
   assert.equal(summary?.count, 2);
@@ -33,23 +32,22 @@ test("four cards fit, two do not", () => {
   assert.equal(summary?.target.remainingMs, calculateRemainingMs(0, minutesAgo(25), now));
 });
 
-test("scrolled down past older cards", () => {
+test("the most urgent card wins whatever its order", () => {
   const summary = summarizeOffscreen(
-    [card("a", "above", [line(32)]), card("b", "below", [line(5)])],
+    [card("a", [line(32)]), card("b", [line(5)])],
     now
   );
   assert.equal(summary?.target.id, "a");
-  assert.equal(summary?.target.direction, "above");
 });
 
 test("overdue order below the fold", () => {
-  const summary = summarizeOffscreen([card("a", "below", [line(32)])], now);
+  const summary = summarizeOffscreen([card("a", [line(32)])], now);
   assert.equal(summary?.target.remainingMs, -120000);
 });
 
 test("completed lines do not count", () => {
   const summary = summarizeOffscreen(
-    [card("a", "below", [line(40, "completed"), line(5)])],
+    [card("a", [line(40, "completed"), line(5)])],
     now
   );
   assert.equal(summary?.target.remainingMs, calculateRemainingMs(0, minutesAgo(5), now));
@@ -57,14 +55,14 @@ test("completed lines do not count", () => {
 
 test("a card with only completed lines is not counted", () => {
   assert.equal(
-    summarizeOffscreen([card("a", "below", [line(40, "completed")])], now),
+    summarizeOffscreen([card("a", [line(40, "completed")])], now),
     null
   );
 });
 
 test("tie keeps board order", () => {
   const summary = summarizeOffscreen(
-    [card("a", "below", [line(12)]), card("b", "below", [line(12)])],
+    [card("a", [line(12)]), card("b", [line(12)])],
     now
   );
   assert.equal(summary?.target.id, "a");

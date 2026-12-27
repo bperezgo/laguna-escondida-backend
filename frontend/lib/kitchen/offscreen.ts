@@ -1,12 +1,9 @@
 import type { OpenBillProductStatus } from "@/types/commandItem";
 import { calculateRemainingMs } from "./countdown.ts";
 
-export type OffscreenDirection = "above" | "below";
-
 export interface OffscreenCard {
   id: string;
   temporal_identifier: string;
-  direction: OffscreenDirection;
   items: { status: OpenBillProductStatus; priority: number; created_at: string }[];
 }
 
@@ -15,7 +12,6 @@ export interface OffscreenSummary {
   target: {
     id: string;
     temporal_identifier: string;
-    direction: OffscreenDirection;
     remainingMs: number;
   };
 }
@@ -38,7 +34,6 @@ export function summarizeOffscreen(
       target = {
         id: card.id,
         temporal_identifier: card.temporal_identifier,
-        direction: card.direction,
         remainingMs,
       };
     }
