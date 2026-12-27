@@ -199,6 +199,46 @@ func TestAcceptance_LineChoices_KeepTheirNamesAfterARename(t *testing.T) {
 	assert.Equal(t, choices[:1], withProducts.Products[0].Choices, "an update replaces the line's choices")
 }
 
+func TestAcceptance_LineChoices_KeepTheirExceptionAfterTheDefaultChanges(t *testing.T) {
+	r := newTilapiaRig(t)
+	openBillRepo := repository.NewOpenBillRepository(edgeGDB)
+	saved, err := r.slots.Replace(r.ctx, r.plateID, r.request(true))
+	require.NoError(t, err)
+
+	userID := uuid.NewString()
+	require.NoError(t, edgeGDB.Exec(
+		`INSERT INTO users (organization_id, id, username, password, name) VALUES ('`+lagunaOrgID+`', ?, ?, 'x', 'Server')`,
+		userID, "server-"+userID[:8],
+	).Error, "seed user")
+
+	papas := saved[1].Choices[1]
+	choices := []dto.LineChoice{
+		{SlotID: saved[0].ID, SlotName: "Arroz", ChoiceID: saved[0].Choices[0].ID, ChoiceName: "Arroz blanco"},
+		{SlotID: saved[1].ID, SlotName: "Acompañante", ChoiceID: papas.ID, ChoiceName: papas.Name, IsException: true},
+		{SlotID: saved[2].ID, SlotName: "Ensalada", ChoiceID: saved[2].Choices[0].ID, ChoiceName: "Ensalada"},
+	}
+	line, err := openBill.NewOpenBillProduct(uuid.NewString(), r.plateID, 1, nil, nil, 0, userID)
+	require.NoError(t, err)
+	line.SetChoices(choices)
+	billID := uuid.NewString()
+	aggregate, err := openBill.NewAggregate(billID, uuid.NewString(), nil, decimal.NewFromInt(1000), []*openBill.OpenBillProduct{line}, userID)
+	require.NoError(t, err)
+	require.NoError(t, openBillRepo.Create(r.ctx, aggregate))
+
+	req := resend(saved)
+	req.Slots[1].Choices[0].IsDefault, req.Slots[1].Choices[1].IsDefault = false, true
+	_, err = r.slots.Replace(r.ctx, r.plateID, req)
+	require.NoError(t, err)
+
+	withProducts, err := openBillRepo.FindByIDWithProducts(r.ctx, billID)
+	require.NoError(t, err)
+	assert.Equal(t, choices, withProducts.Products[0].Choices)
+
+	readAggregate, err := openBillRepo.FindAggregateByID(r.ctx, billID)
+	require.NoError(t, err)
+	assert.Equal(t, choices, readAggregate.Products()[0].Choices())
+}
+
 func TestAcceptance_SlotPlate_ConsumesBundles(t *testing.T) {
 	r := newTilapiaRig(t)
 	r.seedRecipe(r.plateID, r.ids["pescado"], 1)

@@ -315,6 +315,7 @@ type openBillProductChoiceModel struct {
 	ChoiceID          string     `gorm:"type:uuid;not null;column:choice_id"`
 	ChoiceName        string     `gorm:"not null;column:choice_name"`
 	Position          int        `gorm:"not null;column:position"`
+	IsException       bool       `gorm:"not null;column:is_exception"`
 	CreatedAt         time.Time  `gorm:"type:timestamp;not null"`
 	UpdatedAt         time.Time  `gorm:"type:timestamp;not null"`
 	DeletedAt         *time.Time `gorm:"type:timestamp;column:deleted_at"`
@@ -345,6 +346,7 @@ func replaceLineChoices(tx *gorm.DB, openBillProductID string, choices []dto.Lin
 			ChoiceID:          c.ChoiceID,
 			ChoiceName:        c.ChoiceName,
 			Position:          i,
+			IsException:       c.IsException,
 			CreatedAt:         now,
 			UpdatedAt:         now,
 		}
@@ -366,10 +368,11 @@ func loadChoicesByLine(db *gorm.DB, openBillProductIDs []string) (map[string][]d
 	}
 	for _, row := range rows {
 		result[row.OpenBillProductID] = append(result[row.OpenBillProductID], dto.LineChoice{
-			SlotID:     row.SlotID,
-			SlotName:   row.SlotName,
-			ChoiceID:   row.ChoiceID,
-			ChoiceName: row.ChoiceName,
+			SlotID:      row.SlotID,
+			SlotName:    row.SlotName,
+			ChoiceID:    row.ChoiceID,
+			ChoiceName:  row.ChoiceName,
+			IsException: row.IsException,
 		})
 	}
 	return result, nil

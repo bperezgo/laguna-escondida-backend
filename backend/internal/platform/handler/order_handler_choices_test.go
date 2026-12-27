@@ -73,6 +73,22 @@ func TestOrderHandler_UpdateOrder_InvalidChoice_Returns400(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "invalid plate choice")
 }
 
+func TestOrderHandler_CreateOrder_ChoiceObjects_Returns400(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	orderService := service.NewOrderService(mocks.NewMockOpenBillRepository(t), nil, nil, nil, dto.PendingInvoiceStatusPending, nil, nil, nil, nil,
+		dto.SyncIdentity{}, nil, nil, "CO")
+
+	router := gin.New()
+	router.POST("/api/orders", func(c *gin.Context) { c.Set("user_id", choiceUserID) }, NewOrderHandler(orderService, nil).CreateOrderHandler)
+	body := `{"open_bill_id":"` + choiceOrderID + `","temporal_identifier":"550e8400-e29b-41d4-a716-446655440011","products":[` +
+		`{"open_bill_product_id":"` + choiceLineID + `","product_id":"` + choiceSodaID + `","quantity":1,` +
+		`"choices":[{"choice_id":"550e8400-e29b-41d4-a716-446655440099","is_exception":true}]}]}`
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewBufferString(body)))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
 func TestOrderHandler_GetOrder_ReturnsLineChoices(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := mocks.NewMockOpenBillRepository(t)

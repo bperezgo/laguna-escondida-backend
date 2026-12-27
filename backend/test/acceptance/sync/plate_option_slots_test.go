@@ -164,3 +164,29 @@ func TestSync_Push_OrderLineChoicesLandOnCloud(t *testing.T) {
 	assert.Equal(t, int64(1), r.cloudCount("open_bills", "id = ?", orderID))
 	assert.Equal(t, int64(1), r.cloudCount("open_bills", "id = ?", oldOrderID), "a line without choices is accepted")
 }
+
+func TestSync_Push_LineChoiceExceptionLandsOnCloud(t *testing.T) {
+	r := newRig(t)
+	userID, plateID := r.seedCloudUserAndProduct(t)
+
+	push := func(choice dto.LineChoice) []byte {
+		entry, _ := r.openBillOutboxEntryWithSideDishes(userID, plateID, nil)
+		var payload dto.OpenBillSyncPayload
+		require.NoError(t, json.Unmarshal(entry.Payload, &payload))
+		payload.Products[0].Choices = []dto.LineChoice{choice}
+		var err error
+		entry.Payload, err = json.Marshal(payload)
+		require.NoError(t, err)
+		r.appendEdgeOutbox(entry)
+		return entry.Payload
+	}
+
+	push(dto.LineChoice{SlotID: uuid.NewString(), SlotName: "Acompañante", ChoiceID: uuid.NewString(), ChoiceName: "Papas", IsException: true})
+	unmarked := push(dto.LineChoice{SlotID: uuid.NewString(), SlotName: "Acompañante", ChoiceID: uuid.NewString(), ChoiceName: "Canastas"})
+	assert.NotContains(t, string(unmarked), `"is_exception"`, "an old node's payload has no mark")
+
+	r.push()
+
+	assert.Equal(t, int64(1), r.cloudCount("open_bill_product_choices", "choice_name = 'Papas' AND is_exception = TRUE AND deleted_at IS NULL"))
+	assert.Equal(t, int64(1), r.cloudCount("open_bill_product_choices", "choice_name = 'Canastas' AND is_exception = FALSE AND deleted_at IS NULL"))
+}

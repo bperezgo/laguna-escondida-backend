@@ -193,6 +193,49 @@ func TestOrderService_CreateOrder_SlotPlate_CarriesChoicesToOutboxAndEvent(t *te
 	assert.Equal(t, map[string]int{slotArrozBlanco: 1, slotPapas: 1, slotEnsalada: 1}, selectionMap(created.Products[0].SideDishes))
 }
 
+func exceptionNames(choices []dto.LineChoice) []string {
+	out := []string{}
+	for _, c := range choices {
+		if c.IsException {
+			out = append(out, c.ChoiceName)
+		}
+	}
+	return out
+}
+
+func TestOrderService_CreateOrder_SlotPlate_MarksExceptions(t *testing.T) {
+	tests := []struct {
+		name   string
+		choice string
+		marked []string
+	}{
+		{"one swapped side", choicePapas, []string{"Papas"}},
+		{"the default sent explicitly", choiceCanastas, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSlotOrderFixture(t)
+			f.slots.On("FindByCompositeProductID", mock.Anything, slotPlateID).Return(tilapiaSlots(true), nil)
+
+			_, _, err := f.create(t, tilapiaLine(tt.choice), slotPlate())
+
+			require.NoError(t, err)
+			require.Len(t, f.outbox, 1)
+			var payload dto.OpenBillSyncPayload
+			require.NoError(t, json.Unmarshal(f.outbox[0].Payload, &payload))
+			require.Len(t, payload.Products, 1)
+			require.Len(t, payload.Products[0].Choices, 3)
+			assert.Equal(t, tt.marked, exceptionNames(payload.Products[0].Choices))
+
+			require.Len(t, f.events, 1)
+			created, ok := f.events[0].(dto.OrderCreatedEvent)
+			require.True(t, ok)
+			require.Len(t, created.Products[0].Choices, 3)
+			assert.Equal(t, tt.marked, exceptionNames(created.Products[0].Choices))
+		})
+	}
+}
+
 func TestOrderService_CreateOrder_SlotPlate_RejectsInvalidLines(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -283,7 +326,7 @@ func takenWithPatacon(t *testing.T) (dto.OpenBillProductDetail, *openBill.OpenBi
 	t.Helper()
 	choices := []dto.LineChoice{
 		{SlotID: "slot-arroz", SlotName: "Arroz", ChoiceID: choiceArrozBlanco, ChoiceName: "Arroz blanco"},
-		{SlotID: "slot-acompanante", SlotName: "Acompañante", ChoiceID: choicePatacon, ChoiceName: "Patacón"},
+		{SlotID: "slot-acompanante", SlotName: "Acompañante", ChoiceID: choicePatacon, ChoiceName: "Patacón", IsException: true},
 		{SlotID: "slot-ensalada", SlotName: "Ensalada", ChoiceID: choiceEnsalada, ChoiceName: "Ensalada"},
 	}
 	sideDishes := []dto.SideDishSelection{
@@ -320,6 +363,26 @@ func TestOrderService_UpdateOrder_SlotPlate_ChangesAChoice(t *testing.T) {
 	assert.Equal(t, "Patacón", updated.PreviousProducts[0].Choices[1].ChoiceName)
 	assert.Equal(t, "Canastas", updated.CurrentProducts[0].Choices[1].ChoiceName)
 	assert.Equal(t, map[string]int{slotArrozBlanco: 1, slotCanasta: 2, slotEnsalada: 1}, selectionMap(updated.CurrentProducts[0].SideDishes))
+}
+
+func TestOrderService_UpdateOrder_SlotPlate_DefaultClearsTheException(t *testing.T) {
+	f := newSlotOrderFixture(t)
+	f.slots.On("FindByCompositeProductID", mock.Anything, slotPlateID).Return(tilapiaSlots(true), nil)
+	previous, existing := takenWithPatacon(t)
+
+	_, err := f.update(t, previous, existing, tilapiaLine(choiceCanastas))
+
+	require.NoError(t, err)
+	require.Len(t, f.outbox, 1)
+	var payload dto.OpenBillSyncPayload
+	require.NoError(t, json.Unmarshal(f.outbox[0].Payload, &payload))
+	require.Len(t, payload.Products[0].Choices, 3)
+	assert.Empty(t, exceptionNames(payload.Products[0].Choices))
+
+	require.Len(t, f.events, 1)
+	updated, ok := f.events[0].(dto.OrderUpdatedEvent)
+	require.True(t, ok)
+	assert.Empty(t, exceptionNames(updated.CurrentProducts[0].Choices))
 }
 
 func TestOrderService_UpdateOrder_SlotPlate_ChoiceRemovedSinceTaken(t *testing.T) {

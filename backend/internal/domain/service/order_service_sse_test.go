@@ -136,7 +136,7 @@ func TestHandleOrderCreatedSSE_CarriesLineChoices(t *testing.T) {
 
 	choices := []dto.LineChoice{
 		{SlotID: "s1", SlotName: "Arroz", ChoiceID: "c1", ChoiceName: "Arroz de coco"},
-		{SlotID: "s2", SlotName: "Acompañante", ChoiceID: "c2", ChoiceName: "Papas"},
+		{SlotID: "s2", SlotName: "Acompañante", ChoiceID: "c2", ChoiceName: "Papas", IsException: true},
 		{SlotID: "s3", SlotName: "Ensalada", ChoiceID: "c3", ChoiceName: "Ensalada"},
 	}
 	event := dto.OrderCreatedEvent{
