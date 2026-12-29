@@ -31,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       edge_version:
-        description: 'Edge release whose apps go into the installer, e.g. v1.3.0 (blank = newest edge/* release)'
+        description: 'Edge release whose apps go into the installer, e.g. v1.3.0 (blank = second newest; must not be the newest, the update test needs a later one)'
         required: false
 
 permissions:
@@ -81,23 +81,27 @@ jobs:
         run: pwsh -File scripts/test-printer-config.ps1
 
       # The installer is the one way a box gets installed, so this builds it from the working tree
-      # (apps from the newest published edge release) and drives it silently against a stub
+      # (apps from the second newest published edge release) and drives it silently against a stub
       # cloud: busy port, 409, fresh install, repair, uninstall keeps data, reinstall.
+      # The newest release is left for the update step: boxes only move forward, and an older
+      # edge-node refuses a database that a newer one migrated.
       - name: Build the installer
         env:
           GH_TOKEN: ${{ github.token }}
           EDGE_VERSION: ${{ inputs.edge_version }}
         run: |
-          $version = $env:EDGE_VERSION
-          if (-not $version) {
-            $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --limit 100 --json tagName -q '.[].tagName' |
-              Where-Object { $_ -match '^edge/v\d+\.\d+\.\d+$' } |
-              Sort-Object { [version]($_ -replace '^edge/v', '') } -Descending
-            if (-not $tags) { throw 'no published edge release to take the apps from' }
-            $version = $tags[0] -replace '^edge/', ''
+          $versions = @(gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' |
+            Where-Object { $_ -match '^edge/v\d+\.\d+\.\d+$' } |
+            ForEach-Object { $_ -replace '^edge/', '' } |
+            Sort-Object { [version]$_.TrimStart('v') } -Descending)
+          if ($versions.Count -lt 2) { throw 'the update test needs two published edge releases' }
+          $target  = $versions[0]
+          $version = if ($env:EDGE_VERSION) { $env:EDGE_VERSION } else { $versions[1] }
+          if ([version]$version.TrimStart('v') -ge [version]$target.TrimStart('v')) {
+            throw "edge_version $version must be older than the newest edge release, $target"
           }
-          "installing $version"
-          "EDGE_VERSION=$version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "installing $version, then updating to $target"
+          "EDGE_VERSION=$version", "UPDATE_TO=$target" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           & "$env:GITHUB_WORKSPACE\edge\installer\build-installer.ps1" -Version $version -CloudUrl 'http://127.0.0.1:18080' `
             -OutDir "$env:RUNNER_TEMP\installer-out"
 
@@ -107,17 +111,16 @@ jobs:
             -Installer "$env:RUNNER_TEMP\installer-out\KuentaSetup-$env:EDGE_VERSION.exe" `
             -Work "$env:RUNNER_TEMP\installer-test" -KeepInstalled
 
+      # -Tag keeps the installed version: without it, update.ps1 takes the newest release.
       - name: Update next and edge-node (swap in place)
         run: |
-          & "$env:EDGE_ROOT\scripts\update.ps1" -Service next
-          & "$env:EDGE_ROOT\scripts\update.ps1" -Service edge-node
+          & "$env:EDGE_ROOT\scripts\update.ps1" -Service next -Tag $env:EDGE_VERSION
+          & "$env:EDGE_ROOT\scripts\update.ps1" -Service edge-node -Tag $env:EDGE_VERSION
           & "$env:EDGE_ROOT\scripts\verify-install.ps1"
 
       # What an admin's click does: the request file is picked up by the real scheduled task
       # (as SYSTEM). The 30-min check can't reach the cloud here, so stage the offer by hand.
       - name: Owner-triggered update (Kuenta Updater task)
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $root  = $env:EDGE_ROOT
           $state = "$root\state"
@@ -125,18 +128,7 @@ jobs:
           if ($task.Triggers[0].Repetition.Interval -ne 'PT1M') { throw "task repeats every '$($task.Triggers[0].Repetition.Interval)', expected PT1M" }
 
           $installed = (Get-Content "$root\artifacts\edge-node\RELEASE" -Raw).Trim()
-          $releases = Invoke-RestMethod 'https://api.github.com/repos/bperezgo/laguna-escondida-backend/releases?per_page=50' `
-            -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
-          # Any other edge release with the pair attached: the updater swaps to it like a box would.
-          $other = $releases | Where-Object {
-            $v = $_.tag_name -replace '^edge/', ''
-            -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^edge/v\d+\.\d+\.\d+$' -and
-            $v -ne $installed -and
-            ($_.assets.name -contains "next-standalone-windows-$v.zip") -and
-            ($_.assets.name -contains "edge-node-windows-amd64-$v.zip")
-          } | Select-Object -First 1
-          if (-not $other) { throw "no edge release other than $installed to update to (needs two edge/* releases)" }
-          $target  = $other.tag_name -replace '^edge/', ''
+          $target = $env:UPDATE_TO
           $version = $target
           "update: $installed -> $target"
 
